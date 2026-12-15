@@ -60,6 +60,9 @@ fun HomeScreen(
     clockOverride: Long? = null,
     update: UpdateUi? = null,
     onUpdate: () -> Unit = {},
+    screenTimeMs: Long? = null,
+    unlocksToday: Int = 0,
+    onScreenTime: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val limited = remember(rules, apps) {
@@ -96,6 +99,8 @@ fun HomeScreen(
                 Text(quietLabel, style = MaterialTheme.typography.labelMedium, color = p.ink)
             }
         }
+
+        if (screenTimeMs != null) item { ScreenTimeCard(screenTimeMs, unlocksToday, onScreenTime) }
 
         item { FocusCard(focusUntil, focusStartedAt, clockOverride, onFocusStart, onFocusUndo) }
 

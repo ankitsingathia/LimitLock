@@ -14,6 +14,7 @@ import android.widget.Toast
 import com.limitlock.engine.policy.Actions
 import com.limitlock.engine.policy.Moment
 import com.limitlock.engine.policy.Policies
+import com.limitlock.history.UsageHistory
 import com.limitlock.update.Updater
 import com.limitlock.core.AlertLog
 import com.limitlock.core.Day
@@ -84,7 +85,11 @@ object Enforcer {
         override fun run() {
             val now = System.currentTimeMillis()
             try { step(now) } catch (t: Throwable) { Log.w(TAG, "check failed", t) }
-            if (now - updateCheckedAt > 15 * 60_000L) { updateCheckedAt = now; Updater.checkIfDue(app, now) }
+            if (now - updateCheckedAt > 15 * 60_000L) {
+                updateCheckedAt = now
+                Updater.checkIfDue(app, now)
+                UsageHistory.syncIfDue(app, now)
+            }
             val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
             handler.postDelayed(this, if (screenOn) 1_000L else 15_000L)
         }

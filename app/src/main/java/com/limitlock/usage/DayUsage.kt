@@ -19,6 +19,10 @@ import com.limitlock.core.Day
  */
 class DayUsage internal constructor(val dayStart: Long, private val dayEnd: Long = Long.MAX_VALUE) {
     private val totals = HashMap<String, Long>()
+    private val opens = HashMap<String, Int>()
+    private val hours = HashMap<String, LongArray>()   // per app, ms in each hour of the day
+    private var unlocks = 0
+    private var firstUse: Long? = null
     private var cur: String? = null
     private var curStart = 0L
     private val curActivities = HashSet<String>()
@@ -53,9 +57,16 @@ class DayUsage internal constructor(val dayStart: Long, private val dayEnd: Long
     internal fun feed(type: Int, pkg: String, activity: String, t: Long) {
         when (type) {
             RESUMED -> {
-                if (pkg != cur) { close(t); cur = pkg; curStart = t }
+                if (pkg != cur) {
+                    close(t); cur = pkg; curStart = t
+                    if (t >= dayStart && t < dayEnd) {
+                        opens[pkg] = (opens[pkg] ?: 0) + 1
+                        if (firstUse == null) firstUse = t
+                    }
+                }
                 curActivities.add(activity)
             }
+            KEYGUARD_HIDDEN -> if (t >= dayStart && t < dayEnd) unlocks++
             PAUSED, STOPPED -> if (pkg == cur) {
                 curActivities.remove(activity)
                 if (curActivities.isEmpty()) close(t)
@@ -68,9 +79,39 @@ class DayUsage internal constructor(val dayStart: Long, private val dayEnd: Long
         val p = cur ?: return
         val s = maxOf(curStart, dayStart)
         val e = minOf(t, dayEnd)
-        if (e > s) totals[p] = (totals[p] ?: 0L) + (e - s)
+        if (e > s) {
+            totals[p] = (totals[p] ?: 0L) + (e - s)
+            addHours(hours.getOrPut(p) { LongArray(24) }, s, e)
+        }
         cur = null
         curActivities.clear()
+    }
+
+    private fun addHours(into: LongArray, from: Long, to: Long) {
+        var s = from
+        while (s < to) {
+            val h = ((s - dayStart) / HOUR_MS).toInt().coerceIn(0, 23)
+            val hourEnd = if (h == 23) to else minOf(to, dayStart + (h + 1) * HOUR_MS)
+            into[h] += hourEnd - s
+            s = hourEnd
+        }
+    }
+
+    /** Everything about the day so far, for the Screen time page. [keep] picks which apps count. */
+    fun stats(now: Long = System.currentTimeMillis(), keep: (String) -> Boolean = { true }): DayStats {
+        val end = minOf(now, dayEnd)
+        val ms = all(end).filter { keep(it.key) && it.value > 0 }
+        val hourly = LongArray(24)
+        for ((pkg, arr) in hours) if (keep(pkg)) for (i in 0 until 24) hourly[i] += arr[i]
+        cur?.let { p -> if (keep(p)) addHours(hourly, maxOf(curStart, dayStart), end) }
+        return DayStats(
+            dayStart = dayStart,
+            appMs = ms,
+            opens = opens.filter { keep(it.key) },
+            unlocks = unlocks,
+            firstUse = firstUse,
+            hourly = hourly.toList(),
+        )
     }
 
     companion object {
@@ -79,6 +120,8 @@ class DayUsage internal constructor(val dayStart: Long, private val dayEnd: Long
         internal const val SCREEN_OFF = 16    // SCREEN_NON_INTERACTIVE
         internal const val STOPPED = 23       // ACTIVITY_STOPPED
         internal const val SHUTDOWN = 26      // DEVICE_SHUTDOWN
+        internal const val KEYGUARD_HIDDEN = 18   // phone unlocked
+        private const val HOUR_MS = 3_600_000L
 
         /** Look a little before midnight so an app already open at 00:00 is counted from 00:00. */
         private const val LOOKBACK_MS = 3 * 3_600_000L

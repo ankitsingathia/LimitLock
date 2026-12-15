@@ -8,6 +8,7 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 | 2 | Remind | Notifications at 50%, 75%, 90% and 5 min left, then an on-screen reminder at the limit and every 15 min you keep going. Never closes the app. |
 | 3 | Block | Notifications at 50%, 5 min and 1 min left. At the limit the app closes the moment it opens, until midnight. |
 
+- **Screen time, every day, kept for good:** every app you used, for how long and how many times you opened it, unlocks, first use, an hour-by-hour chart and a 7-day chart. Go back to yesterday or any earlier day. Android itself keeps only about a week of detail; LimitLock saves each day on the phone and keeps it as long as the app is installed.
 - **Focus mode:** 5 minutes to 4 hours (hard maximum). Every app closes the moment it opens, except calls, messages, clock and camera. Can't be stopped after the first minute.
 - **Block screen you can always leave.** Back or Close takes you home. It shows a 5-minute "step away" timer as a suggestion, not a lock.
 - **Block is locked for the day.** After a 10-minute undo window, a Level 3 limit can only get stricter; anything looser starts tomorrow.
@@ -26,13 +27,13 @@ New versions show up in the app (a notification plus a banner on the home screen
 
 ## Privacy
 
-- Your usage data never leaves your phone. There are no analytics, ads, accounts or servers.
+- Your usage data and history never leave your phone (a small database inside the app). There are no analytics, ads, accounts or servers. Uninstalling LimitLock deletes the history.
 - The Accessibility service only reads **which app is in front**. It never reads what is on screen or what you type ([Guard.kt](app/src/main/java/com/limitlock/engine/Guard.kt), [guard_service.xml](app/src/main/res/xml/guard_service.xml)).
 - The only network request is the daily update check: a plain `GET` of this repo's latest release on `api.github.com`. It can be turned off in Settings ([Updater.kt](app/src/main/java/com/limitlock/update/Updater.kt)).
 
 | Permission | Why |
 |---|---|
-| Usage access | Time spent in apps before the Accessibility service started |
+| Usage access | Screen time per app, opens, unlocks, and saved daily history |
 | Accessibility | Knowing the instant an app opens, and pressing Home to close it |
 | Notifications | Reminders and the night summary |
 | Ignore battery optimisation, foreground service, run at boot | So Android doesn't pause the timer |

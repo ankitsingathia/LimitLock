@@ -32,6 +32,9 @@ import com.limitlock.ui.PickerScreen
 import com.limitlock.ui.SettingsScreen
 import com.limitlock.ui.SettingsState
 import com.limitlock.ui.UpdateUi
+import com.limitlock.ui.ScreenTimeScreen
+import com.limitlock.ui.ScreenTimeDay
+import com.limitlock.ui.AppUse
 import com.limitlock.ui.SetupScreen
 
 /** Renders each screen to screenshots/ so the design can be checked without a phone. */
@@ -119,6 +122,37 @@ class ScreensTest {
     @Test fun home_update() = shot("14_home_update") {
         HomeScreen(rules, emptyMap(), usage, byPkg, allOn, now, {}, {}, {}, {}, null, clockOverride = now,
             update = UpdateUi("1.3.0", "Focus mode schedules, and a fix for Xiaomi phones"))
+    }
+
+    private fun stDay() = ScreenTimeDay(
+        dayStart = Day.start(now), totalMs = 4 * 60 * min + 12 * min,
+        apps = listOf(
+            AppUse(byPkg.getValue("com.instagram.android"), 98 * min, 31, 60),
+            AppUse(byPkg.getValue("com.google.android.youtube"), 71 * min, 9, 45),
+            AppUse(byPkg.getValue("com.pubg.imobile"), 52 * min, 3, 120),
+            AppUse(AppInfo("com.whatsapp", "WhatsApp", null), 31 * min, 44),
+        ),
+        unlocks = 63, opens = 87, firstUse = Day.start(now) + 7 * 60 * min + 12 * min,
+        hourly = listOf(0, 0, 0, 0, 0, 0, 0, 14, 22, 9, 4, 6, 18, 11, 3, 5, 8, 12, 20, 34, 41, 30, 16, 0).map { it * min },
+        weekAvgMs = 3 * 60 * min + 40 * min,
+    )
+    private fun week() = (6 downTo 0).map { Day.shift(Day.start(now), -it) }
+        .zip(listOf(212, 175, 248, 190, 301, 156, 252).map { it * min })
+
+    @Test fun screen_time() = shot("15_screen_time") {
+        ScreenTimeScreen(stDay().copy(weekAvgMs = 3 * 60 * min + 40 * min), false, week(), Day.start(now),
+            Day.start(now), Day.shift(Day.start(now), -40), {}, {}, {})
+    }
+
+    @Test fun screen_time_yesterday_dark() = shot("16_screen_time_yesterday_dark", dark = true) {
+        val y = Day.shift(Day.start(now), -1)
+        ScreenTimeScreen(stDay().copy(dayStart = y), false, week().dropLast(1).let { listOf(Day.shift(y, -6) to 140 * min) + it },
+            y, Day.start(now), Day.shift(Day.start(now), -40), {}, {}, {})
+    }
+
+    @Test fun home_screen_time_card() = shot("17_home_screen_time") {
+        HomeScreen(rules, emptyMap(), usage, byPkg, allOn, now, {}, {}, {}, {}, null, clockOverride = now,
+            screenTimeMs = 4 * 60 * min + 12 * min, unlocksToday = 63)
     }
 
     @Test fun focus_sheet() = shot("10_focus_sheet") {

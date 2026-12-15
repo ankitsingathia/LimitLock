@@ -57,6 +57,12 @@ import com.limitlock.ui.SetupScreen
 import com.limitlock.ui.UpdateUi
 import com.limitlock.update.UpdateInstaller
 import com.limitlock.update.Updater
+import com.limitlock.core.Day
+import com.limitlock.history.UsageHistory
+import com.limitlock.ui.AppUse
+import com.limitlock.ui.ScreenTimeDay
+import com.limitlock.ui.ScreenTimeScreen
+import com.limitlock.usage.DayStats
 import com.limitlock.usage.DayUsage
 
 class MainActivity : ComponentActivity() {
@@ -90,7 +96,7 @@ private fun loadApps(ctx: Context): List<AppInfo> {
         .sortedBy { it.label.lowercase() }
 }
 
-private enum class Screen { Setup, Home, Picker, Settings }
+private enum class Screen { Setup, Home, Picker, Settings, ScreenTime }
 
 @Composable
 private fun App(resumes: Int) {
@@ -110,6 +116,8 @@ private fun App(resumes: Int) {
     var showSetup by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var inSettings by remember { mutableStateOf(false) }
+    var inScreenTime by remember { mutableStateOf(false) }
+    var todayStats by remember { mutableStateOf<DayStats?>(null) }
     fun readSettings() = SettingsState(
         Config.quietOn(ctx), Config.quietStart(ctx), Config.quietEnd(ctx), Config.quietActive(ctx),
         Config.summaryOn(ctx),
@@ -160,8 +168,13 @@ private fun App(resumes: Int) {
             refreshFocus()
             perms = Perms.check(ctx)
             val canRead = perms.usage
-            usage = if (Enforcer.isLive) Enforcer.liveUsage()
-                    else withContext(Dispatchers.Default) { if (canRead) DayUsage.today(ctx).all() else emptyMap() }
+            val live = if (Enforcer.isLive) Enforcer.liveUsage() else null
+            val t = System.currentTimeMillis()
+            val du = withContext(Dispatchers.Default) { if (canRead) DayUsage.today(ctx) else null }
+            usage = live ?: du?.all(t) ?: emptyMap()
+            todayStats = du?.let { d ->
+                withContext(Dispatchers.Default) { UsageHistory.withLive(ctx, d.stats(t, UsageHistory.appFilter(ctx)), live.orEmpty()) }
+            }
             now = System.currentTimeMillis()
             settings = readSettings()
             Updater.checkIfDue(ctx, now)
@@ -171,6 +184,42 @@ private fun App(resumes: Int) {
     }
     LaunchedEffect(Unit) { apps = withContext(Dispatchers.Default) { loadApps(ctx) } }
     val byPkg = remember(apps) { apps.orEmpty().associateBy { it.pkg } }
+
+    // ---- Screen time page: today live, earlier days from saved history ----
+    var stSelected by remember { mutableLongStateOf(Day.start()) }
+    var stDay by remember { mutableStateOf<ScreenTimeDay?>(null) }
+    var stLoading by remember { mutableStateOf(false) }
+    var stWeek by remember { mutableStateOf<List<Pair<Long, Long>>>(emptyList()) }
+    var savedSince by remember { mutableStateOf<Long?>(null) }
+    var historyVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(inScreenTime) {
+        if (!inScreenTime) return@LaunchedEffect
+        withContext(Dispatchers.IO) { runCatching { UsageHistory.sync(ctx) } }   // save any day Android may soon forget
+        historyVersion++
+    }
+    LaunchedEffect(inScreenTime, stSelected, historyVersion, todayStats, byPkg, rules) {
+        if (!inScreenTime) return@LaunchedEffect
+        val today = Day.start()
+        stLoading = stDay?.dayStart != stSelected
+        val sel = stSelected
+        val loaded = withContext(Dispatchers.IO) {
+            val stats = if (sel == today) todayStats ?: UsageHistory.day(ctx, sel) else UsageHistory.day(ctx, sel)
+            val labels = UsageHistory.labels(ctx)
+            val day = stats?.let { s ->
+                ScreenTimeDay(
+                    dayStart = sel,
+                    totalMs = s.totalMs,
+                    apps = s.appMs.entries.sortedByDescending { it.value }.map { (pkg, ms) ->
+                        AppUse(byPkg[pkg] ?: AppInfo(pkg, labels[pkg] ?: pkg, null), ms, s.opens[pkg] ?: 0, rules[pkg]?.limitMin)
+                    },
+                    unlocks = s.unlocks, opens = s.totalOpens, firstUse = s.firstUse, hourly = s.hourly,
+                    weekAvgMs = UsageHistory.weekAverage(ctx, sel),
+                )
+            }
+            Triple(day, UsageHistory.totals(ctx, sel, 7, todayStats?.totalMs), UsageHistory.oldestDay(ctx))
+        }
+        stDay = loaded.first; stWeek = loaded.second; savedSince = loaded.third; stLoading = false
+    }
 
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Perms.openNotifications(ctx)
@@ -192,11 +241,13 @@ private fun App(resumes: Int) {
     val screen = when {
         !perms.usage || !setupDone || showSetup -> Screen.Setup
         inSettings -> Screen.Settings
+        inScreenTime -> Screen.ScreenTime
         picking -> Screen.Picker
         else -> Screen.Home
     }
     BackHandler(enabled = screen == Screen.Picker) { picking = false }
     BackHandler(enabled = screen == Screen.Settings) { inSettings = false }
+    BackHandler(enabled = screen == Screen.ScreenTime) { inScreenTime = false }
     BackHandler(enabled = showSetup && perms.usage && setupDone) { showSetup = false }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
@@ -207,6 +258,11 @@ private fun App(resumes: Int) {
                     setupDone = true
                     showSetup = false
                 }
+                Screen.ScreenTime -> ScreenTimeScreen(
+                    day = stDay?.takeIf { it.dayStart == stSelected }, loading = stLoading, week = stWeek,
+                    selected = stSelected, today = Day.start(now), savedSince = savedSince,
+                    onDay = { stSelected = it }, onApp = { sheetPkg = it }, onBack = { inScreenTime = false },
+                )
                 Screen.Picker -> PickerScreen(apps, usage, rules, onPick = { sheetPkg = it }, onBack = { picking = false })
                 Screen.Home -> HomeScreen(
                     rules, pending, usage, byPkg, perms, now,
@@ -220,6 +276,9 @@ private fun App(resumes: Int) {
                     onFocusStart = { focusSheet = true },
                     update = release?.let { UpdateUi(it.version, Updater.firstLine(it.notes), downloadProgress) },
                     onUpdate = ::startUpdate,
+                    screenTimeMs = if (perms.usage) todayStats?.totalMs else null,
+                    unlocksToday = todayStats?.unlocks ?: 0,
+                    onScreenTime = { stSelected = Day.start(); inScreenTime = true },
                     onFocusUndo = {
                         if (Focus.undo(ctx)) scope.launch { snack.showSnackbar("Focus mode cancelled") }
                         refreshFocus()

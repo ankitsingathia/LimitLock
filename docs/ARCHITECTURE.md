@@ -7,7 +7,8 @@ One Android module (`app`), Kotlin + Jetpack Compose, no server. Code is grouped
 | `core` | Small shared pieces: time and duration formatting (`Time.kt`), notifications (`Notes`), permission checks (`Perms`), once-a-day alert log |
 | `limits` | A daily limit (`Rule`), the three levels (`Levels`), saving and the "locked for today" rule (`RuleStore`), suggested apps |
 | `settings` | App-wide settings such as quiet hours and the night summary (`Config`) |
-| `usage` | Reading Android's usage records (`DayUsage`) |
+| `usage` | Reading Android's usage records (`DayUsage`) into per-day stats (`DayStats`: time and opens per app, unlocks, first use, hourly) |
+| `history` | Saved daily screen time (`HistoryDb`, SQLite) and copying each day out of Android before it forgets it (`UsageHistory`) |
 | `focus` | Focus mode state (`Focus`) |
 | `engine` | Everything that runs in the background: the Accessibility service (`Guard`), the decision loop (`Enforcer`), the foreground service (`WatchService`), the block screen (`BlockActivity`), reboot handling |
 | `engine/policy` | The rules that decide what happens to the app on screen (see below) |
@@ -57,7 +58,8 @@ Write a `@Composable` that takes plain data and callbacks (no `Context`), add it
 
 ## Conventions
 
-- Storage is `SharedPreferences` holding small JSON. When a stored format changes, read the old format too: people update over old versions.
+- Settings and limits live in `SharedPreferences` as small JSON; daily history lives in SQLite (`history.db`). To change the database, raise `HistoryDb.VERSION` and add the step in `onUpgrade`, never drop saved days.
+- When a stored format changes, read the old format too: people update over old versions.
 - All times are epoch milliseconds. A "day" runs from local midnight to midnight (`Day.start`).
 - User-facing text is short, plain and specific.
 - Every behaviour change comes with a test. `gradlew testDebugUnitTest lintDebug` must pass.
