@@ -37,7 +37,11 @@ data class SettingsState(
     val updatesOn: Boolean = true,
     val updateStatus: String = "",
     val updatesAvailable: Boolean = true,
+    val schedules: List<ScheduleItem> = emptyList(),
 )
+
+/** One schedule as the Settings list shows it. [active] = running right now, so it can't be changed. */
+data class ScheduleItem(val id: String, val name: String, val summary: String, val on: Boolean, val active: Boolean)
 
 @Composable
 fun SettingsScreen(
@@ -49,6 +53,11 @@ fun SettingsScreen(
     onUpdates: (Boolean) -> Unit = {},
     onCheckNow: () -> Unit = {},
     onSource: () -> Unit = {},
+    onAddSchedule: () -> Unit = {},
+    onEditSchedule: (String) -> Unit = {},
+    onToggleSchedule: (String, Boolean) -> Unit = { _, _ -> },
+    onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.bg).systemBarsPadding().verticalScroll(rememberScrollState())) {
@@ -83,6 +92,19 @@ fun SettingsScreen(
                 )
             }
 
+            SectionHeader("Schedules")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                s.schedules.forEach { sc ->
+                    ScheduleRow(sc, onClick = { onEditSchedule(sc.id) }, onToggle = { onToggleSchedule(sc.id, it) })
+                    Hairline(16.dp)
+                }
+                LinkRow(
+                    "Add schedule",
+                    if (s.schedules.isEmpty()) "Close chosen apps at set times, like work hours or study time" else "",
+                    onAddSchedule,
+                )
+            }
+
             SectionHeader("Notifications")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
                 ToggleRow("Night summary", "At 9:30 PM, how each limited app went today.", s.summaryOn, true, onSummary)
@@ -99,6 +121,13 @@ fun SettingsScreen(
                     Hairline(16.dp)
                     LinkRow("Check now", s.updateStatus, onCheckNow)
                 }
+            }
+
+            SectionHeader("Backup")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                LinkRow("Save a backup", "Limits, schedules, settings and screen time history, to a file you choose", onBackup)
+                Hairline(16.dp)
+                LinkRow("Restore from a backup", "Adds to what's here. Locked limits stay locked.", onRestore)
             }
 
             SectionHeader("Phone")
@@ -119,7 +148,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "LimitLock ${s.version}\nYour usage data never leaves this phone. The only internet use is the update check.",
+                "LimitLock ${s.version}\nYour usage data never leaves this phone unless you save a backup. The only internet use is the update check.",
                 style = MaterialTheme.typography.bodySmall, color = p.muted,
                 modifier = Modifier.padding(top = 28.dp, start = 4.dp),
             )
@@ -128,7 +157,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ToggleRow(title: String, body: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, body: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!on) }.padding(16.dp),
@@ -150,7 +179,7 @@ private fun ToggleRow(title: String, body: String, on: Boolean, enabled: Boolean
 }
 
 @Composable
-private fun TimeRow(label: String, minute: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+internal fun TimeRow(label: String, minute: Int, enabled: Boolean, onChange: (Int) -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = p.ink, modifier = Modifier.weight(1f))
@@ -173,7 +202,7 @@ private fun SmallStep(sign: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LinkRow(title: String, body: String, onClick: () -> Unit) {
+internal fun LinkRow(title: String, body: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
@@ -184,5 +213,33 @@ private fun LinkRow(title: String, body: String, onClick: () -> Unit) {
             if (body.isNotBlank()) Text(body, style = MaterialTheme.typography.bodySmall, color = p.muted)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.muted)
+    }
+}
+
+@Composable
+private fun ScheduleRow(s: ScheduleItem, onClick: () -> Unit, onToggle: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.name, style = MaterialTheme.typography.titleSmall, color = p.ink)
+                if (s.active && s.on) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Filled.Lock, "Running now", tint = p.muted, modifier = Modifier.size(13.dp))
+                }
+            }
+            Text(s.summary, style = MaterialTheme.typography.bodySmall, color = p.muted)
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(
+            checked = s.on, onCheckedChange = onToggle, enabled = !(s.on && s.active),
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = p.accent, checkedThumbColor = p.onAccent,
+                uncheckedTrackColor = p.track, uncheckedThumbColor = p.muted, uncheckedBorderColor = p.line,
+            ),
+        )
     }
 }

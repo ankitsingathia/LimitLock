@@ -15,6 +15,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -60,10 +62,11 @@ fun AppSheetContent(
     val p = LocalPalette.current
     var minutes by remember(app.pkg) { mutableIntStateOf(existing?.limitMin ?: 60) }
     var level by remember(app.pkg) { mutableIntStateOf(existing?.level ?: 2) }
+    var pause by remember(app.pkg) { mutableStateOf(existing?.pause ?: false) }
     val locked = RuleStore.isLocked(existing, now)
-    val draft = Rule(minutes, level)
+    val draft = Rule(minutes, level, pause = pause)
     val waits = existing != null && locked && RuleStore.isLooser(existing, draft)
-    val unchanged = existing != null && existing.limitMin == minutes && existing.level == level
+    val unchanged = existing != null && existing.limitMin == minutes && existing.level == level && existing.pause == pause
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,6 +110,29 @@ fun AppSheetContent(
                 Spacer(Modifier.width(10.dp))
                 Text(point, style = MaterialTheme.typography.bodyMedium, color = p.ink)
             }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, p.line, RoundedCornerShape(16.dp))
+                .clickable { pause = !pause }.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Pause before opening", style = MaterialTheme.typography.titleSmall, color = p.ink)
+                Text(
+                    "A 10-second breather each time you open it. Skipped if you come straight back.",
+                    style = MaterialTheme.typography.bodySmall, color = p.muted,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = pause, onCheckedChange = { pause = it },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = p.accent, checkedThumbColor = p.onAccent,
+                    uncheckedTrackColor = p.track, uncheckedThumbColor = p.muted, uncheckedBorderColor = p.line,
+                ),
+            )
         }
 
         if (!history.isNullOrEmpty() && history.any { it.second > 0 }) {

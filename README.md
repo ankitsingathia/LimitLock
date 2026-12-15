@@ -13,6 +13,12 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 - **Block screen you can always leave.** Back or Close takes you home. It shows a 5-minute "step away" timer as a suggestion, not a lock.
 - **Block is locked for the day.** After a 10-minute undo window, a Level 3 limit can only get stricter; anything looser starts tomorrow.
 - **Quiet hours:** every limited app stays closed in a nightly window, e.g. 11 PM to 6 AM.
+- **Schedules:** chosen apps stay closed on chosen days and times, e.g. games during work hours on weekdays. Windows can run past midnight. A running schedule can't be switched off until it ends.
+- **Pause before opening:** an optional 10-second "take a breath" screen each time a chosen app is opened, with today's use. Skipped if you come straight back within 2 minutes.
+- **5 more minutes:** a Block app at its limit can get 5 extra minutes once a day, but only after waiting 30 seconds on the block screen.
+- **Home screen widget:** today's screen time and unlocks at 2×2; stretch it to 4×2 to also see the three limited apps closest to their limit, with bars that turn amber at 80% and red at the limit. Shows the focus countdown while focus is on. Follows light and dark mode.
+- **Focus tile:** add "Focus" to the Quick Settings panel to start focus mode from anywhere.
+- **Backup and restore:** limits, schedules, settings and all saved screen time history to a JSON file you keep. Restoring adds to what's on the phone and can't loosen a locked limit.
 - **Night summary** at 9:30 PM, a 7-day chart, average and streak for each app.
 - **Updates:** checks GitHub once a day and offers a one-tap update.
 

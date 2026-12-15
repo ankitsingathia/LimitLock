@@ -15,7 +15,9 @@ import com.limitlock.engine.policy.Actions
 import com.limitlock.engine.policy.Moment
 import com.limitlock.engine.policy.Policies
 import com.limitlock.history.UsageHistory
+import com.limitlock.schedule.Schedules
 import com.limitlock.update.Updater
+import com.limitlock.widget.LimitWidget
 import com.limitlock.core.AlertLog
 import com.limitlock.core.Day
 import com.limitlock.core.fmtDur
@@ -42,6 +44,7 @@ object Enforcer {
     private val handler = Handler(Looper.getMainLooper())
     private var ticking = false
     private var updateCheckedAt = 0L
+    private var widgetAt = 0L
     private lateinit var alerts: AlertLog
     private var rules: Map<String, Rule> = emptyMap()
     @Volatile private var rulesDirty = true
@@ -54,6 +57,7 @@ object Enforcer {
     private val liveTotals = HashMap<String, Long>()       // seen live since then
     private var fg: String? = null
     private var fgStart = 0L
+    private val lastLeft = HashMap<String, Long>()
 
     // Fallback tracking when Guard is off.
     private var polled: DayUsage? = null
@@ -91,6 +95,10 @@ object Enforcer {
                 UsageHistory.syncIfDue(app, now)
             }
             val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
+            if (screenOn && now - widgetAt >= 60_000L) {
+                widgetAt = now
+                LimitWidget.refresh(app)
+            }
             handler.postDelayed(this, if (screenOn) 1_000L else 15_000L)
         }
     }
@@ -143,6 +151,7 @@ object Enforcer {
     private fun closeSession(now: Long) {
         val p = fg ?: return
         liveTotals[p] = (liveTotals[p] ?: 0L) + (now - fgStart).coerceAtLeast(0L)
+        if (now - fgStart >= 5_000L) lastLeft[p] = now
         fg = null
     }
 
@@ -161,7 +170,7 @@ object Enforcer {
         if (!::app.isInitialized) return
         if (rulesDirty) { rulesDirty = false; rules = RuleStore.all(app) }
         val focusLeft = Focus.remaining(app, now)
-        if (rules.isEmpty() && focusLeft <= 0L) return
+        if (rules.isEmpty() && focusLeft <= 0L && !Schedules.anyOn(app)) return
         refreshPackages(now)
 
         val cur: String?
@@ -184,11 +193,14 @@ object Enforcer {
 
     private fun decide(pkg: String?, now: Long, used: (String) -> Long, focusLeft: Long): String {
         val idle = if (focusLeft > 0L) "Focus mode · ${fmtDur(focusLeft)} left"
+                   else if (rules.isEmpty()) "Schedules on"
                    else "Watching ${rules.size} app${if (rules.size == 1) "" else "s"}"
         if (pkg == null || pkg == app.packageName || pkg in homes) return idle
         if (launchable.isNotEmpty() && pkg !in launchable) return idle
 
-        val moment = Moment(app, pkg, now, rules[pkg], used)
+        val live = isLive && pkg == fg
+        val moment = Moment(app, pkg, now, rules[pkg], used,
+            openedAt = if (live) fgStart else null, lastLeftAt = if (live) lastLeft[pkg] else null)
         for (policy in Policies.all) policy.check(moment, actions)?.let { return it }
         return idle
     }

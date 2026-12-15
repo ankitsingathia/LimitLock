@@ -1,5 +1,9 @@
 package com.limitlock
 
+import com.limitlock.schedule.Schedule
+import com.limitlock.ui.ScheduleItem
+import com.limitlock.ui.ScheduleSheetContent
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -180,7 +184,47 @@ class ScreensTest {
     }
 
     @Test fun settings() = shot("8_settings") {
-        SettingsScreen(SettingsState(true, 23 * 60, 6 * 60, false, true, "1.0.0"), { _, _, _ -> }, {}, {}, {})
+        SettingsScreen(
+            SettingsState(true, 23 * 60, 6 * 60, false, true, "1.4.0", schedules = listOf(
+                ScheduleItem("a", "Work hours", "Mon–Fri · 9:00 AM–6:00 PM · 3 apps", on = true, active = true),
+                ScheduleItem("b", "Sunday off", "Sun · all day · 1 app", on = false, active = false),
+            )),
+            { _, _, _ -> }, {}, {}, {},
+        )
+    }
+
+    @Test fun block_pause() = shot("18_block_pause", dark = true) {
+        BlockScreen(BlockContent(ig, "Take a breath",
+            "You're opening Instagram. 42m of 1h used today. Still want it?", "Not now", "Open Instagram",
+            secondaryEnabledAt = now + 7_000L, showBreak = false),
+            shownAt = now - 3_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun block_limit_extra() = shot("19_block_limit_extra", dark = true) {
+        BlockScreen(BlockContent(ig, "Instagram is done\nfor today",
+            "Take 30 seconds to decide. The extra 5 minutes are once a day, and then it closes until midnight.",
+            "Close", "Use 5 more minutes", secondaryEnabledAt = now + 21_000L),
+            shownAt = now - 40_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun block_schedule() = shot("20_block_schedule", dark = true) {
+        BlockScreen(BlockContent(byPkg.getValue("com.pubg.imobile"), "BGMI is off\nright now",
+            "Work hours keeps it closed until 6:00 PM.", "Close"),
+            shownAt = now - 20_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun schedule_edit() = shot("21_schedule_edit") {
+        SheetFrame {
+            ScheduleSheetContent(
+                Schedule(name = "Work hours", apps = setOf("com.instagram.android", "com.pubg.imobile", "com.google.android.youtube"),
+                    days = (1..5).toSet(), start = 9 * 60, end = 18 * 60),
+                apps, active = false, onSave = {}, onRemove = {},
+            )
+        }
+    }
+
+    @Test fun schedule_new_dark() = shot("22_schedule_new_dark", dark = true) {
+        SheetFrame { ScheduleSheetContent(null, apps, active = false, onSave = {}, onRemove = {}) }
     }
 
     @Composable private fun SheetFrame(content: @Composable () -> Unit) {

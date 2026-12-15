@@ -18,7 +18,7 @@ interface Policy {
 
 object Policies {
     /** Order matters: stricter, time-boxed modes come first. */
-    val all: List<Policy> = listOf(FocusPolicy, QuietHoursPolicy, DailyLimitPolicy)
+    val all: List<Policy> = listOf(FocusPolicy, QuietHoursPolicy, SchedulePolicy, PausePolicy, DailyLimitPolicy)
 }
 
 /** The app on screen right now, as a policy sees it. */
@@ -29,6 +29,10 @@ class Moment(
     /** The daily limit set for this app, or null if it has none. */
     val rule: Rule?,
     private val usage: (String) -> Long,
+    /** When this app came to the front (live tracking only), or null. */
+    val openedAt: Long? = null,
+    /** When this app was last left for another app or the screen went off, or null. */
+    val lastLeftAt: Long? = null,
 ) {
     /** Time spent in this app today, in ms. Computed only if a policy asks for it. */
     val used: Long by lazy { usage(pkg) }

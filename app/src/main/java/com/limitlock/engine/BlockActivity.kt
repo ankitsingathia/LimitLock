@@ -15,7 +15,10 @@ import com.limitlock.core.Day
 import com.limitlock.core.fmtClock
 import com.limitlock.core.fmtDur
 import com.limitlock.core.fmtMin
+import com.limitlock.engine.policy.PauseGate
 import com.limitlock.focus.Focus
+import com.limitlock.limits.ExtraTime
+import com.limitlock.schedule.Schedules
 import com.limitlock.limits.RuleStore
 import com.limitlock.settings.Config
 import com.limitlock.ui.AppInfo
@@ -31,6 +34,8 @@ class BlockActivity : ComponentActivity() {
     private val content = mutableStateOf<BlockContent?>(null)
     private val shownAt = mutableLongStateOf(System.currentTimeMillis())
     private var mode = LIMIT
+    private var pkg = ""
+    private var extraArmed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +47,7 @@ class BlockActivity : ComponentActivity() {
         setContent {
             LimitTheme(dark = true) {
                 content.value?.let { c ->
-                    BlockScreen(c, shownAt.longValue, onPrimary = ::leave, onSecondary = { finish() })
+                    BlockScreen(c, shownAt.longValue, onPrimary = ::leave, onSecondary = ::secondary)
                 }
             }
         }
@@ -56,7 +61,8 @@ class BlockActivity : ComponentActivity() {
 
     private fun load(i: Intent) {
         mode = i.getStringExtra(EXTRA_MODE) ?: LIMIT
-        val pkg = i.getStringExtra(EXTRA_PKG) ?: ""
+        if (i.getStringExtra(EXTRA_PKG) != pkg) extraArmed = false
+        pkg = i.getStringExtra(EXTRA_PKG) ?: ""
         val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("This app")
         val icon = runCatching { packageManager.getApplicationIcon(pkg).toBitmap(192, 192).asImageBitmap() }.getOrNull()
         val app = AppInfo(pkg, label, icon)
@@ -74,6 +80,30 @@ class BlockActivity : ComponentActivity() {
                 "$label and your other limited apps open again at ${fmtClock(Config.quietEnd(this))}.",
                 primary = "Close",
             )
+            SCHEDULE -> {
+                val s = Schedules.activeFor(this, pkg, now)
+                BlockContent(
+                    app, "$label is off\nright now",
+                    when {
+                        s == null -> "A schedule you set keeps it closed for now."
+                        s.start == s.end -> "${s.name} keeps it closed all day today."
+                        else -> "${s.name} keeps it closed until ${fmtClock(s.end)}."
+                    },
+                    primary = "Close",
+                )
+            }
+            PAUSE -> {
+                val used = runCatching { Enforcer.liveUsage(now)[pkg] ?: 0L }.getOrDefault(0L)
+                BlockContent(
+                    app, "Take a breath",
+                    "You're opening $label. " + when {
+                        rule != null -> "${fmtDur(used)} of ${fmtMin(rule.limitMin)} used today."
+                        else -> "${fmtDur(used)} used today."
+                    } + " Still want it?",
+                    primary = "Not now", secondary = "Open $label",
+                    secondaryEnabledAt = now + PAUSE_MS, showBreak = false,
+                )
+            }
             NUDGE -> BlockContent(
                 app, "Time's up on $label",
                 "You've had your ${rule?.let { fmtMin(it.limitMin) } ?: "time"} for today. This is a good moment to stop.",
@@ -81,10 +111,43 @@ class BlockActivity : ComponentActivity() {
             )
             else -> BlockContent(
                 app, "$label is done\nfor today",
-                "You used your full ${rule?.let { fmtMin(it.limitMin) } ?: "time"}. It opens again at midnight, in ${fmtDur(Day.untilMidnight(now))}.",
+                if (extraArmed) "Take 30 seconds to decide. The extra ${ExtraTime.MINUTES} minutes are once a day, and then it closes until midnight."
+                else "You used your full ${rule?.let { fmtMin(it.limitMin) } ?: "time"}. It opens again at midnight, in ${fmtDur(Day.untilMidnight(now))}.",
                 primary = "Close",
+                secondary = if (ExtraTime.canAsk(this, pkg, now)) {
+                    if (extraArmed) "Use ${ExtraTime.MINUTES} more minutes" else "${ExtraTime.MINUTES} more minutes"
+                } else null,
+                secondaryEnabledAt = if (extraArmed) armedAt + ExtraTime.WAIT_MS else null,
             )
         }
+    }
+
+    private var armedAt = 0L
+
+    /** The quiet button under the main one. Its meaning depends on the screen. */
+    private fun secondary() {
+        when (mode) {
+            PAUSE -> { PauseGate.allow(pkg); openApp() }
+            NUDGE -> finish()   // "Keep using": the app is still behind this screen
+            LIMIT -> {
+                if (!extraArmed) {
+                    // First tap only starts a 30-second wait; going over should be a choice, not a reflex.
+                    extraArmed = true
+                    armedAt = System.currentTimeMillis()
+                    load(intent)
+                } else if (ExtraTime.grant(this, pkg)) {
+                    PauseGate.allow(pkg)
+                    openApp()
+                } else finish()
+            }
+            else -> finish()
+        }
+    }
+
+    private fun openApp() {
+        val launch = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (launch != null) runCatching { startActivity(launch) }
+        finish()
     }
 
     /** Leave to the home screen. For a nudge, "Keep using" just finishes and the app is still there. */
@@ -100,6 +163,10 @@ class BlockActivity : ComponentActivity() {
         const val FOCUS = "focus"
         const val QUIET = "quiet"
         const val NUDGE = "nudge"
+        const val SCHEDULE = "schedule"
+        const val PAUSE = "pause"
+        /** How long the pause before opening lasts before "Open" can be tapped. */
+        const val PAUSE_MS = 10_000L
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_PKG = "pkg"
         /** Re-opening the blocked app within this time keeps the break timer running instead of restarting it. */

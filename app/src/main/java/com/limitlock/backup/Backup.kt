@@ -1,0 +1,117 @@
+package com.limitlock.backup
+
+import android.content.Context
+import com.limitlock.BuildConfig
+import com.limitlock.history.HistoryDb
+import com.limitlock.limits.Rule
+import com.limitlock.limits.RuleStore
+import com.limitlock.limits.SaveResult
+import com.limitlock.schedule.Schedules
+import com.limitlock.settings.Config
+import com.limitlock.usage.DayStats
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Everything LimitLock keeps, in one JSON file the person saves wherever they like (Drive, a USB
+ * stick, another phone). Nothing is uploaded by LimitLock itself.
+ *
+ * Restoring adds to what is on the phone and never lowers a guard: limits go through
+ * [RuleStore.save], so a locked Block limit can't be loosened by restoring an old file, and days of
+ * history already on the phone are kept as they are.
+ */
+object Backup {
+    const val FORMAT = 1
+
+    data class Restored(val limits: Int, val limitsTomorrow: Int, val schedules: Int, val days: Int) {
+        fun summary(): String {
+            val parts = buildList {
+                if (limits > 0) add("$limits limit${if (limits == 1) "" else "s"}")
+                if (schedules > 0) add("$schedules schedule${if (schedules == 1) "" else "s"}")
+                if (days > 0) add("$days day${if (days == 1) "" else "s"} of history")
+            }
+            val main = if (parts.isEmpty()) "Nothing new to restore" else "Restored " + parts.joinToString(", ")
+            return if (limitsTomorrow > 0) "$main. $limitsTomorrow locked limit change${if (limitsTomorrow == 1) "" else "s"} start tomorrow." else main
+        }
+    }
+
+    fun fileName(now: Long = System.currentTimeMillis()): String =
+        "limitlock-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now)) + ".json"
+
+    fun export(ctx: Context, now: Long = System.currentTimeMillis()): String {
+        val rules = JSONObject().apply {
+            RuleStore.all(ctx).forEach { (pkg, r) -> put(pkg, JSONObject().put("m", r.limitMin).put("l", r.level).put("p", r.pause)) }
+        }
+        val settings = JSONObject()
+            .put("quietOn", Config.quietOn(ctx)).put("quietStart", Config.quietStart(ctx)).put("quietEnd", Config.quietEnd(ctx))
+            .put("summaryOn", Config.summaryOn(ctx))
+        val db = HistoryDb.get(ctx)
+        val days = JSONArray()
+        for (d in db.days()) {
+            val s = db.load(d) ?: continue
+            val apps = JSONObject().apply { s.appMs.forEach { (pkg, ms) -> put(pkg, JSONArray().put(ms).put(s.opens[pkg] ?: 0)) } }
+            days.put(
+                JSONObject().put("day", d).put("unlocks", s.unlocks).put("firstUse", s.firstUse ?: JSONObject.NULL)
+                    .put("hourly", JSONArray(s.hourly)).put("final", db.isFinal(d)).put("apps", apps)
+            )
+        }
+        val labels = JSONObject().apply { db.labels().forEach { (k, v) -> put(k, v) } }
+        return JSONObject()
+            .put("app", "LimitLock").put("format", FORMAT).put("version", BuildConfig.VERSION_NAME).put("exportedAt", now)
+            .put("rules", rules).put("settings", settings).put("schedules", Schedules.toJson(Schedules.all(ctx)))
+            .put("history", JSONObject().put("labels", labels).put("days", days))
+            .toString()
+    }
+
+    /** Restores [text]. Throws [IllegalArgumentException] if it isn't a LimitLock backup this version can read. */
+    fun restore(ctx: Context, text: String): Restored {
+        val o = runCatching { JSONObject(text) }.getOrElse { throw IllegalArgumentException("This file isn't a LimitLock backup.") }
+        if (o.optString("app") != "LimitLock") throw IllegalArgumentException("This file isn't a LimitLock backup.")
+        if (o.optInt("format", 0) > FORMAT) throw IllegalArgumentException("This backup is from a newer LimitLock. Update the app first.")
+
+        var limits = 0; var tomorrow = 0
+        o.optJSONObject("rules")?.let { rules ->
+            val current = RuleStore.all(ctx)
+            for (pkg in rules.keys()) {
+                val r = rules.getJSONObject(pkg)
+                val rule = Rule(r.getInt("m").coerceIn(5, 12 * 60), r.getInt("l").coerceIn(1, 3), pause = r.optBoolean("p"))
+                val old = current[pkg]
+                if (old != null && old.limitMin == rule.limitMin && old.level == rule.level && old.pause == rule.pause) continue
+                when (RuleStore.save(ctx, pkg, rule)) {
+                    SaveResult.FROM_TOMORROW -> tomorrow++
+                    else -> limits++
+                }
+            }
+        }
+
+        o.optJSONObject("settings")?.let { s ->
+            if (s.has("quietOn")) Config.setQuiet(ctx, s.getBoolean("quietOn"), s.optInt("quietStart", 23 * 60), s.optInt("quietEnd", 6 * 60))
+            if (s.has("summaryOn")) Config.setSummary(ctx, s.getBoolean("summaryOn"))
+        }
+
+        val schedules = o.optJSONArray("schedules")?.let { Schedules.addMissing(ctx, Schedules.fromJson(it)) } ?: 0
+
+        var days = 0
+        o.optJSONObject("history")?.let { h ->
+            val db = HistoryDb.get(ctx)
+            val have = db.days().toHashSet()
+            val labelsJson = h.optJSONObject("labels") ?: JSONObject()
+            val labels = labelsJson.keys().asSequence().associateWith { labelsJson.getString(it) }
+            val arr = h.optJSONArray("days") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val d = arr.getJSONObject(i)
+                val day = d.getLong("day")
+                if (day in have) continue
+                val ms = HashMap<String, Long>(); val opens = HashMap<String, Int>()
+                val apps = d.getJSONObject("apps")
+                for (pkg in apps.keys()) apps.getJSONArray(pkg).let { ms[pkg] = it.getLong(0); opens[pkg] = it.getInt(1) }
+                val hourly = d.getJSONArray("hourly").let { a -> List(24) { if (it < a.length()) a.getLong(it) else 0L } }
+                val first = if (d.isNull("firstUse")) null else d.getLong("firstUse")
+                val stats = DayStats(day, ms, opens, d.optInt("unlocks"), first, hourly)
+                db.save(stats, labels.filterKeys { it in ms }, d.optBoolean("final", true))
+                days++
+            }
+        }
+        return Restored(limits, tomorrow, schedules, days)
+    }
+}

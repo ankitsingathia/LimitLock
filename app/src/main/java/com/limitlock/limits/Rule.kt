@@ -4,8 +4,14 @@ package com.limitlock.limits
  * A daily time limit for one app.
  * level 1 = Watch (one heads-up), 2 = Remind (keeps nudging), 3 = Block (closed until midnight).
  * setAt = when this app was first put on Level 3; drives the short undo window.
+ * pause = show a 10-second "take a breath" screen each time the app is opened.
  */
-data class Rule(val limitMin: Int, val level: Int, val setAt: Long = System.currentTimeMillis()) {
+data class Rule(
+    val limitMin: Int,
+    val level: Int,
+    val setAt: Long = System.currentTimeMillis(),
+    val pause: Boolean = false,
+) {
     val limitMs: Long get() = limitMin * 60_000L
 }
 

@@ -5,11 +5,14 @@ One Android module (`app`), Kotlin + Jetpack Compose, no server. Code is grouped
 | Package | What lives there |
 |---|---|
 | `core` | Small shared pieces: time and duration formatting (`Time.kt`), notifications (`Notes`), permission checks (`Perms`), once-a-day alert log |
-| `limits` | A daily limit (`Rule`), the three levels (`Levels`), saving and the "locked for today" rule (`RuleStore`), suggested apps |
+| `limits` | A daily limit (`Rule`, with its optional pause), the three levels (`Levels`), saving and the "locked for today" rule (`RuleStore`), the once-a-day 5 extra minutes (`ExtraTime`), suggested apps |
 | `settings` | App-wide settings such as quiet hours and the night summary (`Config`) |
 | `usage` | Reading Android's usage records (`DayUsage`) into per-day stats (`DayStats`: time and opens per app, unlocks, first use, hourly) |
 | `history` | Saved daily screen time (`HistoryDb`, SQLite) and copying each day out of Android before it forgets it (`UsageHistory`) |
-| `focus` | Focus mode state (`Focus`) |
+| `focus` | Focus mode state (`Focus`) and the Quick Settings tile (`FocusTile`) |
+| `schedule` | Day-and-time schedules (`Schedule`, `Schedules`), including windows that run past midnight |
+| `widget` | Home screen widget (`LimitWidget`): plain RemoteViews layouts (`layout/widget_small`, `widget_wide`), refreshed by `Enforcer` once a minute while the screen is on. Only widget-safe views in those layouts (no plain `View`) |
+| `backup` | Export everything to one JSON file and restore it without loosening locked limits (`Backup`) |
 | `engine` | Everything that runs in the background: the Accessibility service (`Guard`), the decision loop (`Enforcer`), the foreground service (`WatchService`), the block screen (`BlockActivity`), reboot handling |
 | `engine/policy` | The rules that decide what happens to the app on screen (see below) |
 | `update` | Daily GitHub release check (`Updater`) and download + install (`UpdateInstaller`) |
@@ -26,12 +29,14 @@ Android ──"Instagram came to the front"──▶ Guard (Accessibility)
                                              │
                      asks each Policy in order, first answer wins
                                              │
-              FocusPolicy ─▶ QuietHoursPolicy ─▶ DailyLimitPolicy
+   FocusPolicy ─▶ QuietHoursPolicy ─▶ SchedulePolicy ─▶ PausePolicy ─▶ DailyLimitPolicy
                                              │
                                Actions: block / notifyOnce
                                              │
                         Home key + BlockActivity (always closable)
 ```
+
+`PausePolicy` is the one policy that acts but returns nothing, so the daily limit is still checked after the pause screen.
 
 Without the Accessibility service, `Enforcer` falls back to polling `DayUsage`. That works, but some phones write usage records minutes late.
 

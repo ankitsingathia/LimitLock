@@ -38,7 +38,14 @@ import com.limitlock.core.fmtMin
 import com.limitlock.core.Perms
 import com.limitlock.engine.Enforcer
 import com.limitlock.engine.WatchService
+import com.limitlock.backup.Backup
 import com.limitlock.focus.Focus
+import com.limitlock.focus.FocusTile
+import com.limitlock.widget.LimitWidget
+import com.limitlock.schedule.Schedule
+import com.limitlock.schedule.Schedules
+import com.limitlock.ui.ScheduleItem
+import com.limitlock.ui.ScheduleSheetContent
 import com.limitlock.limits.Levels
 import com.limitlock.limits.RuleStore
 import com.limitlock.limits.SaveResult
@@ -67,17 +74,44 @@ import com.limitlock.usage.DayUsage
 
 class MainActivity : ComponentActivity() {
     private val resumes = mutableIntStateOf(0)
+    private val focusAsks = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { LimitTheme { App(resumes.intValue) } }
+        handle(intent)
+        setContent { LimitTheme { App(resumes.intValue, focusAsks.intValue) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
+
+    /** Opened from the Focus tile: go straight to the focus picker. */
+    private fun handle(i: Intent?) {
+        if (i?.getStringExtra(EXTRA_OPEN) == OPEN_FOCUS) {
+            focusAsks.intValue++
+            i.removeExtra(EXTRA_OPEN)
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN = "open"
+        const val OPEN_FOCUS = "focus"
     }
 
     override fun onResume() {
         super.onResume()
         resumes.intValue++
         WatchService.startIfNeeded(this)
+    }
+
+    /** Leaving the app is when limits or focus may have just changed: bring the widget up to date. */
+    override fun onStop() {
+        super.onStop()
+        LimitWidget.refresh(this)
     }
 }
 
@@ -98,8 +132,11 @@ private fun loadApps(ctx: Context): List<AppInfo> {
 
 private enum class Screen { Setup, Home, Picker, Settings, ScreenTime }
 
+private fun scheduleItems(ctx: Context, now: Long = System.currentTimeMillis()) =
+    Schedules.all(ctx).map { ScheduleItem(it.id, it.name, it.summary(), it.on, Schedules.isActive(it, now)) }
+
 @Composable
-private fun App(resumes: Int) {
+private fun App(resumes: Int, focusAsks: Int = 0) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -125,13 +162,19 @@ private fun App(resumes: Int) {
         updatesOn = Updater.enabled(ctx),
         updateStatus = Updater.status(ctx),
         updatesAvailable = Updater.repo.isNotBlank(),
+        schedules = scheduleItems(ctx),
     )
     var settings by remember { mutableStateOf(readSettings()) }
     var sheetPkg by remember { mutableStateOf<String?>(null) }
     var focusSheet by remember { mutableStateOf(false) }
     var focusUntil by remember { mutableLongStateOf(Focus.until(ctx)) }
     var focusStartedAt by remember { mutableLongStateOf(Focus.startedAt(ctx)) }
-    fun refreshFocus() { focusUntil = Focus.until(ctx); focusStartedAt = Focus.startedAt(ctx) }
+    fun refreshFocus() { focusUntil = Focus.until(ctx); focusStartedAt = Focus.startedAt(ctx); FocusTile.refresh(ctx) }
+    LaunchedEffect(focusAsks) { if (focusAsks > 0 && !Focus.active(ctx)) focusSheet = true }
+
+    // ---- schedules ----
+    var scheduleOpen by remember { mutableStateOf(false) }
+    var scheduleEditing by remember { mutableStateOf<Schedule?>(null) }
 
     fun refreshRules() { rules = RuleStore.all(ctx); pending = RuleStore.pending(ctx) }
 
@@ -221,6 +264,40 @@ private fun App(resumes: Int) {
         stDay = loaded.first; stWeek = loaded.second; savedSince = loaded.third; stLoading = false
     }
 
+    // ---- backup to / restore from a file the person picks ----
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = Backup.export(ctx)
+                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                }.isSuccess
+            }
+            say(if (ok) "Backup saved" else "Couldn't save the backup there. Try another place.")
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                try {
+                    val text = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                    Backup.restore(ctx, text).summary()
+                } catch (e: IllegalArgumentException) {
+                    e.message ?: "This file isn't a LimitLock backup."
+                } catch (_: Exception) {
+                    "Couldn't read that file."
+                }
+            }
+            refreshRules()
+            settings = readSettings()
+            historyVersion++
+            WatchService.startIfNeeded(ctx)
+            say(msg)
+        }
+    }
+
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Perms.openNotifications(ctx)
         perms = Perms.check(ctx)
@@ -290,8 +367,6 @@ private fun App(resumes: Int) {
                         if (!Config.setQuiet(ctx, on, start, end))
                             scope.launch { snack.showSnackbar("Quiet hours are running. Change them after they end.") }
                         settings = readSettings()
-            Updater.checkIfDue(ctx, now)
-            release = Updater.available(ctx)
                     },
                     onSummary = { Config.setSummary(ctx, it); settings = readSettings() },
                     onPermissions = { inSettings = false; showSetup = true },
@@ -309,6 +384,16 @@ private fun App(resumes: Int) {
                         }
                     },
                     onSource = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.repoUrl))) } },
+                    onAddSchedule = { scheduleEditing = null; scheduleOpen = true },
+                    onEditSchedule = { id -> scheduleEditing = Schedules.all(ctx).firstOrNull { it.id == id }; scheduleOpen = true },
+                    onToggleSchedule = { id, on ->
+                        val s = Schedules.all(ctx).firstOrNull { it.id == id }
+                        if (s != null && !Schedules.save(ctx, s.copy(on = on))) say("${s.name} is running. Change it after ${fmtClock(s.end)}.")
+                        WatchService.startIfNeeded(ctx)
+                        settings = readSettings()
+                    },
+                    onBackup = { saveBackup.launch(Backup.fileName()) },
+                    onRestore = { openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                 )
             }
         }
@@ -341,6 +426,43 @@ private fun App(resumes: Int) {
                         }
                     },
                     onEnableGuard = { Perms.openAccessibility(ctx) },
+                )
+            }
+        }
+    }
+
+    if (scheduleOpen) {
+        val st = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val editing = scheduleEditing
+        fun close(msg: String?) {
+            scope.launch { st.hide() }.invokeOnCompletion {
+                scheduleOpen = false
+                settings = readSettings()
+                if (msg != null) say(msg)
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { scheduleOpen = false },
+            sheetState = st,
+            containerColor = p.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = p.line) },
+        ) {
+            Column(Modifier.verticalScrollSafe()) {
+                ScheduleSheetContent(
+                    initial = editing,
+                    apps = apps,
+                    active = editing != null && editing.on && Schedules.isActive(editing, now),
+                    onSave = { s ->
+                        if (Schedules.save(ctx, s)) {
+                            WatchService.startIfNeeded(ctx)
+                            close(if (editing == null) "${s.name} added" else "${s.name} saved")
+                        } else close("${s.name} is running. Change it after it ends.")
+                    },
+                    onRemove = {
+                        if (editing != null && Schedules.remove(ctx, editing.id)) close("${editing.name} deleted")
+                        else close("This schedule is running. Delete it after it ends.")
+                    },
                 )
             }
         }

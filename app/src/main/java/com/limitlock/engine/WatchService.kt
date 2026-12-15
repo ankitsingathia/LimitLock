@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import com.limitlock.core.Notes
 import com.limitlock.focus.Focus
 import com.limitlock.limits.RuleStore
+import com.limitlock.schedule.Schedules
 import com.limitlock.usage.DayUsage
 
 /**
@@ -45,7 +46,7 @@ class WatchService : Service() {
             private set
 
         fun startIfNeeded(ctx: Context) {
-            val needed = RuleStore.all(ctx).isNotEmpty() || Focus.active(ctx)
+            val needed = RuleStore.all(ctx).isNotEmpty() || Focus.active(ctx) || Schedules.anyOn(ctx)
             if (!needed || !DayUsage.hasAccess(ctx)) return
             Enforcer.init(ctx)
             Enforcer.ensureTicking()

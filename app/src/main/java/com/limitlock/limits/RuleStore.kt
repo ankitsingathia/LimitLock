@@ -21,7 +21,7 @@ object RuleStore {
         val o = JSONObject(prefs(ctx).getString("pending", "{}")!!)
         return o.keys().asSequence().associateWith { k ->
             val r = o.getJSONObject(k)
-            if (r.optBoolean("remove")) null else Rule(r.getInt("m"), r.getInt("l"))
+            if (r.optBoolean("remove")) null else Rule(r.getInt("m"), r.getInt("l"), pause = r.optBoolean("p"))
         }
     }
 
@@ -43,7 +43,7 @@ object RuleStore {
 
         if (old != null && isLocked(old) && isLooser(old, rule)) {
             pending.put(pkg, if (rule == null) JSONObject().put("remove", true)
-                             else JSONObject().put("m", rule.limitMin).put("l", rule.level))
+                             else JSONObject().put("m", rule.limitMin).put("l", rule.level).put("p", rule.pause))
             p.edit().putString("pending", pending.toString()).putString("pendingDay", Day.key()).apply()
             return SaveResult.FROM_TOMORROW
         }
@@ -68,7 +68,7 @@ object RuleStore {
         val now = System.currentTimeMillis()
         for (k in o.keys()) {
             val r = o.getJSONObject(k)
-            if (r.optBoolean("remove")) rules.remove(k) else rules[k] = Rule(r.getInt("m"), r.getInt("l"), now)
+            if (r.optBoolean("remove")) rules.remove(k) else rules[k] = Rule(r.getInt("m"), r.getInt("l"), now, r.optBoolean("p"))
         }
         p.edit().putString("rules", writeRules(rules)).remove("pending").remove("pendingDay").apply()
     }
@@ -76,11 +76,11 @@ object RuleStore {
     private fun readRules(s: String): Map<String, Rule> {
         val o = JSONObject(s)
         return o.keys().asSequence().associateWith { k ->
-            o.getJSONObject(k).let { Rule(it.getInt("m"), it.getInt("l"), it.optLong("t", 0L)) }
+            o.getJSONObject(k).let { Rule(it.getInt("m"), it.getInt("l"), it.optLong("t", 0L), it.optBoolean("p")) }
         }
     }
 
     private fun writeRules(m: Map<String, Rule>) = JSONObject().apply {
-        m.forEach { (k, r) -> put(k, JSONObject().put("m", r.limitMin).put("l", r.level).put("t", r.setAt)) }
+        m.forEach { (k, r) -> put(k, JSONObject().put("m", r.limitMin).put("l", r.level).put("t", r.setAt).put("p", r.pause)) }
     }.toString()
 }

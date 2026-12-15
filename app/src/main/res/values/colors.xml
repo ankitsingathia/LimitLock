@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home screen widget. Same palette as the app (ui/Theme.kt). -->
+    <color name="widget_bg">#FFF3F1EC</color>
+    <color name="widget_ink">#FF16181D</color>
+    <color name="widget_muted">#FF6B6F77</color>
+    <color name="widget_track">#FFE3DFD7</color>
+    <color name="widget_line">#FFE0DCD3</color>
+    <color name="widget_accent">#FF1D6A51</color>
+    <color name="widget_watch">#FF4F6482</color>
+    <color name="widget_remind">#FFB0740A</color>
+    <color name="widget_block">#FFBF3B2C</color>
+</resources>

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="guard_description">LimitLock uses this to know which app is open the moment it opens, so it can count your time live and close an app when its limit, quiet hours or focus mode says so. It only checks which app is open. It does not read what is on your screen or what you type, and nothing leaves your phone.</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_no_limits">No limits yet. Tap to add one.</string>
+    <string name="widget_description">Today\'s screen time, unlocks and how close your limited apps are to their limit.</string>
 </resources>

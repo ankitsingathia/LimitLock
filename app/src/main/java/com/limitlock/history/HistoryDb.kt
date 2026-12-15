@@ -73,6 +73,11 @@ class HistoryDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "histo
             buildMap { while (c.moveToNext()) put(c.getLong(0), c.getLong(1)) }
         }
 
+    /** Every saved day, oldest first. */
+    fun days(): List<Long> = readableDatabase.rawQuery("SELECT day FROM day ORDER BY day", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getLong(0)) }
+    }
+
     /** The first day with saved history, or null. */
     fun oldestDay(): Long? = readableDatabase.rawQuery("SELECT MIN(day) FROM day", null).use { c ->
         if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null

@@ -32,6 +32,10 @@ data class BlockContent(
     val secondary: String? = null,
     /** When set, a big live countdown to this time (focus mode). */
     val countdownTo: Long? = null,
+    /** The secondary button stays greyed out with a countdown until this time. */
+    val secondaryEnabledAt: Long? = null,
+    /** The "step away for 5 minutes" card. Off for the short pause before opening. */
+    val showBreak: Boolean = true,
 )
 
 const val BREAK_MS = 5 * 60_000L
@@ -78,8 +82,10 @@ fun BlockScreen(
         Spacer(Modifier.height(12.dp))
         Text(c.detail, style = MaterialTheme.typography.bodyLarge, color = p.muted, textAlign = TextAlign.Center)
 
-        Spacer(Modifier.height(36.dp))
-        BreakCard(elapsed = now - shownAt)
+        if (c.showBreak) {
+            Spacer(Modifier.height(36.dp))
+            BreakCard(elapsed = now - shownAt)
+        }
 
         Spacer(Modifier.weight(1f))
         Button(
@@ -89,8 +95,13 @@ fun BlockScreen(
             colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.bg),
         ) { Text(c.primary, style = MaterialTheme.typography.labelLarge) }
         if (c.secondary != null) {
-            TextButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text(c.secondary, style = MaterialTheme.typography.labelLarge, color = p.muted)
+            val wait = ((c.secondaryEnabledAt ?: 0L) - now).coerceAtLeast(0L)
+            TextButton(onClick = onSecondary, enabled = wait == 0L, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text(
+                    if (wait == 0L) c.secondary else "${c.secondary} in ${(wait + 999) / 1000}s",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (wait == 0L) p.muted else p.muted.copy(alpha = 0.5f),
+                )
             }
         }
     }
