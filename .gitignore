@@ -1,0 +1,19 @@
+# build output
+.gradle/
+.kotlin/
+build/
+dist/
+*.apk
+*.aab
+
+# local machine
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# signing key and its passwords: NEVER commit
+keystore/
+*.jks
+*.keystore
+keystore.properties

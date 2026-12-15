@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LimitLock" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Theme.LimitLock.Block" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/block_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="block_bg">#0D0E11</color>
+    <color name="bg">#F3F1EC</color>
+    <color name="icon_bg">#16181D</color>
+    <color name="icon_fg">#F3F1EC</color>
+    <color name="icon_hand">#1D6A51</color>
+</resources>

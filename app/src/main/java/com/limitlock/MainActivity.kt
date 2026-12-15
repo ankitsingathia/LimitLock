@@ -1,0 +1,340 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.limitlock
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.limitlock.core.fmtClock
+import com.limitlock.core.fmtMin
+import com.limitlock.core.Perms
+import com.limitlock.engine.Enforcer
+import com.limitlock.engine.WatchService
+import com.limitlock.focus.Focus
+import com.limitlock.limits.Levels
+import com.limitlock.limits.RuleStore
+import com.limitlock.limits.SaveResult
+import com.limitlock.settings.Config
+import com.limitlock.ui.aggressiveOem
+import com.limitlock.ui.AppInfo
+import com.limitlock.ui.AppSheetContent
+import com.limitlock.ui.FocusSheetContent
+import com.limitlock.ui.HomeScreen
+import com.limitlock.ui.LimitTheme
+import com.limitlock.ui.LocalPalette
+import com.limitlock.ui.PickerScreen
+import com.limitlock.ui.SettingsScreen
+import com.limitlock.ui.SettingsState
+import com.limitlock.ui.SetupScreen
+import com.limitlock.ui.UpdateUi
+import com.limitlock.update.UpdateInstaller
+import com.limitlock.update.Updater
+import com.limitlock.usage.DayUsage
+
+class MainActivity : ComponentActivity() {
+    private val resumes = mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { LimitTheme { App(resumes.intValue) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumes.intValue++
+        WatchService.startIfNeeded(this)
+    }
+}
+
+private fun loadApps(ctx: Context): List<AppInfo> {
+    val pm = ctx.packageManager
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val size = (48 * ctx.resources.displayMetrics.density).toInt()
+    return pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName }.distinct()
+        .filter { it != ctx.packageName }
+        .mapNotNull { pkg ->
+            try {
+                val info = pm.getApplicationInfo(pkg, 0)
+                AppInfo(pkg, pm.getApplicationLabel(info).toString(), pm.getApplicationIcon(info).toBitmap(size, size).asImageBitmap())
+            } catch (_: Exception) { null }
+        }
+        .sortedBy { it.label.lowercase() }
+}
+
+private enum class Screen { Setup, Home, Picker, Settings }
+
+@Composable
+private fun App(resumes: Int) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+    val ui = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    val p = LocalPalette.current
+
+    var rules by remember { mutableStateOf(RuleStore.all(ctx)) }
+    var pending by remember { mutableStateOf(RuleStore.pending(ctx)) }
+    var perms by remember { mutableStateOf(Perms.check(ctx)) }
+    var usage by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var apps by remember { mutableStateOf<List<AppInfo>?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var setupDone by remember { mutableStateOf(ui.getBoolean("setupDone", false)) }
+    var showSetup by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var inSettings by remember { mutableStateOf(false) }
+    fun readSettings() = SettingsState(
+        Config.quietOn(ctx), Config.quietStart(ctx), Config.quietEnd(ctx), Config.quietActive(ctx),
+        Config.summaryOn(ctx),
+        BuildConfig.VERSION_NAME,
+        updatesOn = Updater.enabled(ctx),
+        updateStatus = Updater.status(ctx),
+        updatesAvailable = Updater.repo.isNotBlank(),
+    )
+    var settings by remember { mutableStateOf(readSettings()) }
+    var sheetPkg by remember { mutableStateOf<String?>(null) }
+    var focusSheet by remember { mutableStateOf(false) }
+    var focusUntil by remember { mutableLongStateOf(Focus.until(ctx)) }
+    var focusStartedAt by remember { mutableLongStateOf(Focus.startedAt(ctx)) }
+    fun refreshFocus() { focusUntil = Focus.until(ctx); focusStartedAt = Focus.startedAt(ctx) }
+
+    fun refreshRules() { rules = RuleStore.all(ctx); pending = RuleStore.pending(ctx) }
+
+    // ---- updates from GitHub Releases ----
+    var release by remember { mutableStateOf(Updater.available(ctx)) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    fun say(msg: String) { scope.launch { snack.showSnackbar(msg) } }
+    fun startUpdate() {
+        val r = release ?: return
+        if (downloadProgress != null) return
+        scope.launch {
+            downloadProgress = 0f
+            val apk = try {
+                UpdateInstaller.download(ctx, r) { pr -> scope.launch { downloadProgress = pr } }
+            } catch (_: Exception) {
+                null
+            }
+            downloadProgress = null
+            if (apk == null) { say("Download failed. Check your internet and try again."); return@launch }
+            UpdateInstaller.verify(ctx, apk)?.let { say(it); return@launch }
+            when (val res = UpdateInstaller.install(ctx, apk)) {
+                UpdateInstaller.Result.NeedsPermission -> say("Allow LimitLock to install updates, then tap Update again.")
+                is UpdateInstaller.Result.Failed -> say(res.reason)
+                UpdateInstaller.Result.Started -> {}
+            }
+        }
+    }
+
+    // Refresh when the app comes back to the front, then every few seconds while it is open.
+    // With Accessibility on the numbers are live; otherwise they come from Android's (slower) usage records.
+    LaunchedEffect(resumes) {
+        while (true) {
+            refreshRules()
+            refreshFocus()
+            perms = Perms.check(ctx)
+            val canRead = perms.usage
+            usage = if (Enforcer.isLive) Enforcer.liveUsage()
+                    else withContext(Dispatchers.Default) { if (canRead) DayUsage.today(ctx).all() else emptyMap() }
+            now = System.currentTimeMillis()
+            settings = readSettings()
+            Updater.checkIfDue(ctx, now)
+            release = Updater.available(ctx)
+            delay(if (Enforcer.isLive) 5_000 else 30_000)
+        }
+    }
+    LaunchedEffect(Unit) { apps = withContext(Dispatchers.Default) { loadApps(ctx) } }
+    val byPkg = remember(apps) { apps.orEmpty().associateBy { it.pkg } }
+
+    val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Perms.openNotifications(ctx)
+        perms = Perms.check(ctx)
+    }
+    val onFix: (String) -> Unit = { which ->
+        when (which) {
+            "usage" -> Perms.openUsage(ctx)
+            "guard" -> Perms.openAccessibility(ctx)
+            "battery" -> Perms.openBattery(ctx)
+            "appinfo" -> ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+            "notif" -> if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else Perms.openNotifications(ctx)
+        }
+    }
+
+    val screen = when {
+        !perms.usage || !setupDone || showSetup -> Screen.Setup
+        inSettings -> Screen.Settings
+        picking -> Screen.Picker
+        else -> Screen.Home
+    }
+    BackHandler(enabled = screen == Screen.Picker) { picking = false }
+    BackHandler(enabled = screen == Screen.Settings) { inSettings = false }
+    BackHandler(enabled = showSetup && perms.usage && setupDone) { showSetup = false }
+
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        Crossfade(targetState = screen, label = "screen") { s ->
+            when (s) {
+                Screen.Setup -> SetupScreen(perms, aggressiveOem(), onFix) {
+                    ui.edit().putBoolean("setupDone", true).apply()
+                    setupDone = true
+                    showSetup = false
+                }
+                Screen.Picker -> PickerScreen(apps, usage, rules, onPick = { sheetPkg = it }, onBack = { picking = false })
+                Screen.Home -> HomeScreen(
+                    rules, pending, usage, byPkg, perms, now,
+                    onAdd = { picking = true },
+                    onOpen = { sheetPkg = it },
+                    onSetup = { showSetup = true },
+                    onSettings = { inSettings = true },
+                    quietLabel = if (settings.quietOn) "Quiet hours ${fmtClock(settings.quietStart)} to ${fmtClock(settings.quietEnd)}" else null,
+                    focusUntil = focusUntil,
+                    focusStartedAt = focusStartedAt,
+                    onFocusStart = { focusSheet = true },
+                    update = release?.let { UpdateUi(it.version, Updater.firstLine(it.notes), downloadProgress) },
+                    onUpdate = ::startUpdate,
+                    onFocusUndo = {
+                        if (Focus.undo(ctx)) scope.launch { snack.showSnackbar("Focus mode cancelled") }
+                        refreshFocus()
+                    },
+                )
+                Screen.Settings -> SettingsScreen(
+                    settings,
+                    onQuiet = { on, start, end ->
+                        if (!Config.setQuiet(ctx, on, start, end))
+                            scope.launch { snack.showSnackbar("Quiet hours are running. Change them after they end.") }
+                        settings = readSettings()
+            Updater.checkIfDue(ctx, now)
+            release = Updater.available(ctx)
+                    },
+                    onSummary = { Config.setSummary(ctx, it); settings = readSettings() },
+                    onPermissions = { inSettings = false; showSetup = true },
+                    onBack = { inSettings = false },
+                    onUpdates = { Updater.setEnabled(ctx, it); settings = readSettings() },
+                    onCheckNow = {
+                        scope.launch {
+                            settings = settings.copy(updateStatus = "Checking…")
+                            when (val c = Updater.checkNow(ctx)) {
+                                is Updater.Check.Found -> { release = c.release; say("LimitLock ${c.release.version} is available") }
+                                Updater.Check.UpToDate -> say("You have the latest version")
+                                is Updater.Check.Failed -> say("Couldn't reach GitHub. Try again later.")
+                            }
+                            settings = readSettings()
+                        }
+                    },
+                    onSource = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.repoUrl))) } },
+                )
+            }
+        }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) { data ->
+            Snackbar(data, containerColor = p.ink, contentColor = p.bg, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+        }
+    }
+
+    if (focusSheet) {
+        val focusState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val stillWorks = remember { Focus.allowedLabels(ctx) }
+        ModalBottomSheet(
+            onDismissRequest = { focusSheet = false },
+            sheetState = focusState,
+            containerColor = p.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = p.line) },
+        ) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                FocusSheetContent(
+                    stillWorks = stillWorks,
+                    guardOn = perms.guard,
+                    onStart = { m ->
+                        Focus.start(ctx, m)
+                        refreshFocus()
+                        WatchService.startIfNeeded(ctx)
+                        scope.launch { focusState.hide() }.invokeOnCompletion {
+                            focusSheet = false
+                            scope.launch { snack.showSnackbar("Focus on for ${fmtMin(m)}. You have 1 minute to undo.") }
+                        }
+                    },
+                    onEnableGuard = { Perms.openAccessibility(ctx) },
+                )
+            }
+        }
+    }
+
+    sheetPkg?.let { pkg ->
+        val app = byPkg[pkg] ?: AppInfo(pkg, pkg, null)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val history by produceState<List<Pair<Long, Long>>?>(null, pkg) {
+            value = withContext(Dispatchers.Default) {
+                if (DayUsage.hasAccess(ctx)) DayUsage.history(ctx, pkg) else null
+            }
+        }
+        fun close(message: String?) {
+            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                sheetPkg = null
+                if (message != null) { picking = false; scope.launch { snack.showSnackbar(message) } }
+            }
+        }
+        fun saved(res: SaveResult, msg: String) {
+            refreshRules()
+            WatchService.startIfNeeded(ctx)
+            close(if (res == SaveResult.FROM_TOMORROW) "Block is locked today. Your change starts tomorrow." else msg)
+        }
+        ModalBottomSheet(
+            onDismissRequest = { sheetPkg = null },
+            sheetState = sheetState,
+            containerColor = p.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = p.line) },
+        ) {
+            Column(Modifier.verticalScrollSafe()) {
+                AppSheetContent(
+                    app = app,
+                    usedToday = usage[pkg] ?: 0L,
+                    existing = rules[pkg],
+                    hasPending = pending.containsKey(pkg),
+                    pend = pending[pkg],
+                    history = history,
+                    onSave = { r ->
+                        val res = RuleStore.save(ctx, pkg, r)
+                        saved(res, "${app.label}: ${fmtMin(r.limitMin)} a day, ${Levels.name(r.level)}")
+                    },
+                    onRemove = {
+                        val res = RuleStore.save(ctx, pkg, null)
+                        saved(res, "Limit removed for ${app.label}")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.verticalScrollSafe(): Modifier =
+    this.verticalScroll(androidx.compose.foundation.rememberScrollState())
