@@ -1,6 +1,8 @@
 package com.limitlock
 
 import com.limitlock.schedule.Schedule
+import com.limitlock.tasks.Task
+import com.limitlock.ui.TaskSheetContent
 import com.limitlock.ui.ScheduleItem
 import com.limitlock.ui.ScheduleSheetContent
 
@@ -191,6 +193,40 @@ class ScreensTest {
             )),
             { _, _, _ -> }, {}, {}, {},
         )
+    }
+
+    private val todayTasks = listOf(
+        Task(1, "Finish electricity report", Day.start(now), now, carried = 2),
+        Task(2, "Gym", Day.start(now), now, locks = setOf("com.instagram.android", "com.pubg.imobile")),
+        Task(3, "Call the bank about the card", Day.start(now), now),
+        Task(4, "Pay phone bill", Day.start(now), now, doneAt = now - 3_600_000L),
+    )
+
+    @Test fun home_tasks() = shot("27_home_today") {
+        HomeScreen(rules, emptyMap(), usage, byPkg, allOn, now, {}, {}, {}, {}, null, clockOverride = now,
+            screenTimeMs = 4 * 60 * min + 12 * min, unlocksToday = 63, tasks = todayTasks)
+    }
+
+    @Test fun home_tasks_empty_dark() = shot("28_home_today_empty_dark", dark = true) {
+        HomeScreen(emptyMap(), emptyMap(), usage, byPkg, allOn, now, {}, {}, {}, {}, null, clockOverride = now, tasks = emptyList())
+    }
+
+    @Test fun task_sheet() = shot("29_task_sheet") {
+        SheetFrame { TaskSheetContent(todayTasks[1], apps, focusOn = false, onSave = { _, _ -> }, onFocus = {}, onToggleDone = {}, onDelete = {}) }
+    }
+
+    @Test fun block_task() = shot("30_block_task", dark = true) {
+        BlockScreen(BlockContent(ig, "First things first",
+            "Instagram opens once this is done. Tick it off here or in LimitLock.", "Close", "It's done, open Instagram",
+            task = "Gym", taskLabel = "Do this first"),
+            shownAt = now - 20_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun block_focus_task() = shot("31_block_focus_task", dark = true) {
+        BlockScreen(BlockContent(ig, "Focus mode is on",
+            "Instagram stays closed until focus ends. Calls and messages still work.", "Close", countdownTo = now + 1_380_000L,
+            task = "Finish electricity report", taskLabel = "You're working on"),
+            shownAt = now - 10_000L, nowOverride = now, onPrimary = {})
     }
 
     @Test fun block_pause() = shot("18_block_pause", dark = true) {

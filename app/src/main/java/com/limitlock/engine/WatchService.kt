@@ -12,6 +12,7 @@ import com.limitlock.core.Notes
 import com.limitlock.focus.Focus
 import com.limitlock.limits.RuleStore
 import com.limitlock.schedule.Schedules
+import com.limitlock.tasks.Tasks
 import com.limitlock.usage.DayUsage
 
 /**
@@ -25,7 +26,7 @@ class WatchService : Service() {
     override fun onCreate() {
         super.onCreate()
         Enforcer.init(this)
-        val n = Notes.service(this, "Watching your app limits")
+        val n = Enforcer.cardFor("")
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notes.SERVICE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(Notes.SERVICE_ID, n)
         running = true
@@ -46,7 +47,7 @@ class WatchService : Service() {
             private set
 
         fun startIfNeeded(ctx: Context) {
-            val needed = RuleStore.all(ctx).isNotEmpty() || Focus.active(ctx) || Schedules.anyOn(ctx)
+            val needed = RuleStore.all(ctx).isNotEmpty() || Focus.active(ctx) || Schedules.anyOn(ctx) || Tasks.open(ctx).isNotEmpty()
             if (!needed || !DayUsage.hasAccess(ctx)) return
             Enforcer.init(ctx)
             Enforcer.ensureTicking()

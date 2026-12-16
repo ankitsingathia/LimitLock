@@ -92,5 +92,14 @@ class WidgetTest {
     @Test fun wide_dark_focus() = shot("25_widget_wide_dark_focus", snap().copy(focusLeftMs = 80 * min), wide = true, wallpaper = 0xFF2B3440)
 
     @Config(qualifiers = "+night")
+    @Test fun wide_dark_tasks() = shot("32_widget_tasks_dark",
+        snap().copy(limits = emptyList(), tasks = listOf("Finish electricity report", "Gym", "Call the bank")), wide = true, wallpaper = 0xFF2B3440)
+
+    @Test fun tasksShowNextOnTheWidget() {
+        assertEquals("Next: Gym", snap().copy(tasks = listOf("Gym")).subtitle)
+        assertEquals("focus beats the task line", "1h 20m left", snap().copy(tasks = listOf("Gym"), focusLeftMs = 80 * min).subtitle)
+    }
+
+    @Config(qualifiers = "+night")
     @Test fun wide_dark_empty() = shot("26_widget_wide_dark_empty", snap().copy(limits = emptyList()), wide = true, wallpaper = 0xFF2B3440)
 }

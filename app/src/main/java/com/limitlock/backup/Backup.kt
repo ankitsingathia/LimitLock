@@ -8,12 +8,14 @@ import com.limitlock.limits.RuleStore
 import com.limitlock.limits.SaveResult
 import com.limitlock.schedule.Schedules
 import com.limitlock.settings.Config
+import com.limitlock.tasks.Task
+import com.limitlock.tasks.Tasks
 import com.limitlock.usage.DayStats
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Everything LimitLock keeps, in one JSON file the person saves wherever they like (Drive, a USB
+ * Everything LimitLock keeps (limits, schedules, settings, history, tasks), in one JSON file the person saves wherever they like (Drive, a USB
  * stick, another phone). Nothing is uploaded by LimitLock itself.
  *
  * Restoring adds to what is on the phone and never lowers a guard: limits go through
@@ -23,12 +25,13 @@ import org.json.JSONObject
 object Backup {
     const val FORMAT = 1
 
-    data class Restored(val limits: Int, val limitsTomorrow: Int, val schedules: Int, val days: Int) {
+    data class Restored(val limits: Int, val limitsTomorrow: Int, val schedules: Int, val days: Int, val tasks: Int = 0) {
         fun summary(): String {
             val parts = buildList {
                 if (limits > 0) add("$limits limit${if (limits == 1) "" else "s"}")
                 if (schedules > 0) add("$schedules schedule${if (schedules == 1) "" else "s"}")
                 if (days > 0) add("$days day${if (days == 1) "" else "s"} of history")
+                if (tasks > 0) add("$tasks task${if (tasks == 1) "" else "s"}")
             }
             val main = if (parts.isEmpty()) "Nothing new to restore" else "Restored " + parts.joinToString(", ")
             return if (limitsTomorrow > 0) "$main. $limitsTomorrow locked limit change${if (limitsTomorrow == 1) "" else "s"} start tomorrow." else main
@@ -60,6 +63,12 @@ object Backup {
             .put("app", "LimitLock").put("format", FORMAT).put("version", BuildConfig.VERSION_NAME).put("exportedAt", now)
             .put("rules", rules).put("settings", settings).put("schedules", Schedules.toJson(Schedules.all(ctx)))
             .put("history", JSONObject().put("labels", labels).put("days", days))
+            .put("tasks", JSONArray().apply {
+                Tasks.all(ctx).forEach { t ->
+                    put(JSONObject().put("title", t.title).put("day", t.day).put("created", t.created)
+                        .put("doneAt", t.doneAt ?: JSONObject.NULL).put("carried", t.carried).put("locks", JSONArray(t.locks.toList())))
+                }
+            })
             .toString()
     }
 
@@ -112,6 +121,14 @@ object Backup {
                 days++
             }
         }
-        return Restored(limits, tomorrow, schedules, days)
+        val tasks = o.optJSONArray("tasks")?.let { arr ->
+            Tasks.addMissing(ctx, (0 until arr.length()).map { i ->
+                val t = arr.getJSONObject(i)
+                val locks = t.optJSONArray("locks")?.let { l -> (0 until l.length()).map { l.getString(it) }.toSet() } ?: emptySet()
+                Task(0L, t.getString("title"), t.getLong("day"), t.getLong("created"),
+                    if (t.isNull("doneAt")) null else t.getLong("doneAt"), t.optInt("carried"), locks)
+            })
+        } ?: 0
+        return Restored(limits, tomorrow, schedules, days, tasks)
     }
 }

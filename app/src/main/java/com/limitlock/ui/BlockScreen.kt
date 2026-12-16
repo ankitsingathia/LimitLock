@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -36,6 +37,10 @@ data class BlockContent(
     val secondaryEnabledAt: Long? = null,
     /** The "step away for 5 minutes" card. Off for the short pause before opening. */
     val showBreak: Boolean = true,
+    /** A task from the Today list, shown under the text so the moment of distraction points somewhere. */
+    val task: String? = null,
+    /** What the task line is called: "Next on your list", "You're working on", "Do this first". */
+    val taskLabel: String = "Next on your list",
 )
 
 const val BREAK_MS = 5 * 60_000L
@@ -81,6 +86,17 @@ fun BlockScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(c.detail, style = MaterialTheme.typography.bodyLarge, color = p.muted, textAlign = TextAlign.Center)
+        if (c.task != null) {
+            Spacer(Modifier.height(22.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(c.taskLabel.uppercase(), style = MaterialTheme.typography.labelSmall, color = p.muted)
+                Spacer(Modifier.height(6.dp))
+                Text(c.task, style = MaterialTheme.typography.titleMedium, color = p.ink, textAlign = TextAlign.Center)
+            }
+        }
 
         if (c.showBreak) {
             Spacer(Modifier.height(36.dp))

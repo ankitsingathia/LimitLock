@@ -23,6 +23,7 @@ import com.limitlock.focus.Focus
 import com.limitlock.history.UsageHistory
 import com.limitlock.limits.Rule
 import com.limitlock.limits.RuleStore
+import com.limitlock.tasks.Tasks
 import com.limitlock.usage.DayUsage
 import java.util.concurrent.Executors
 
@@ -41,9 +42,12 @@ data class WidgetSnapshot(
     val unlocks: Int,
     val focusLeftMs: Long,
     val limits: List<WidgetLimit>,
+    /** Unfinished tasks for today, in list order. */
+    val tasks: List<String> = emptyList(),
 ) {
     val subtitle: String get() = when {
         !access -> "Open LimitLock to finish setup"
+        focusLeftMs <= 0 && tasks.isNotEmpty() -> "Next: ${tasks.first()}"
         focusLeftMs > 0 -> "${fmtDur(focusLeftMs)} left"
         else -> "$unlocks unlock${if (unlocks == 1) "" else "s"}"
     }
@@ -109,7 +113,8 @@ class LimitWidget : AppWidgetProvider() {
         private fun read(ctx: Context, live: Map<String, Long>?): WidgetSnapshot {
             val now = System.currentTimeMillis()
             val focusLeft = Focus.remaining(ctx, now)
-            if (!DayUsage.hasAccess(ctx)) return WidgetSnapshot(false, 0L, 0, focusLeft, emptyList())
+            val tasks = runCatching { Tasks.open(ctx, now).map { it.title } }.getOrDefault(emptyList())
+            if (!DayUsage.hasAccess(ctx)) return WidgetSnapshot(false, 0L, 0, focusLeft, emptyList(), tasks)
             val du = DayUsage.today(ctx)
             // Same numbers as the Screen time page.
             val stats = UsageHistory.withLive(ctx, du.stats(now, UsageHistory.appFilter(ctx)), live.orEmpty())
@@ -118,7 +123,7 @@ class LimitWidget : AppWidgetProvider() {
             val limits = WidgetSnapshot.limits(RuleStore.all(ctx), { used[it] ?: 0L }) { pkg ->
                 runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
             }
-            return WidgetSnapshot(true, stats.totalMs, stats.unlocks, focusLeft, limits)
+            return WidgetSnapshot(true, stats.totalMs, stats.unlocks, focusLeft, limits, tasks)
         }
 
         /** Both sizes on Android 12+ (the launcher picks as the widget is resized); otherwise by current width. */
@@ -162,7 +167,18 @@ class LimitWidget : AppWidgetProvider() {
                         v.setColorStateList(r.bar, "setProgressTintList", ColorStateList.valueOf(ctx.getColor(color)))
                     }
                 }
-                v.setViewVisibility(R.id.w_empty, if (s.access && s.limits.isEmpty()) View.VISIBLE else View.GONE)
+                // No limits: the right side lists today's tasks instead, or a nudge to add a limit.
+                val showText = s.access && s.limits.isEmpty()
+                v.setViewVisibility(R.id.w_empty, if (showText) View.VISIBLE else View.GONE)
+                if (showText && s.tasks.isNotEmpty()) {
+                    // The list is on the right, so the left side goes back to unlocks instead of repeating it.
+                    v.setTextViewText(R.id.w_sub, s.copy(tasks = emptyList()).subtitle)
+                    v.setTextViewText(R.id.w_empty, s.tasks.take(WidgetSnapshot.ROWS).joinToString("\n") { "○  ${short(it)}" })
+                    v.setTextColor(R.id.w_empty, ctx.getColor(R.color.widget_ink))
+                } else if (showText) {
+                    v.setTextViewText(R.id.w_empty, ctx.getString(R.string.widget_no_limits))
+                    v.setTextColor(R.id.w_empty, ctx.getColor(R.color.widget_muted))
+                }
             }
             val open = PendingIntent.getActivity(
                 ctx, 0,
@@ -172,6 +188,9 @@ class LimitWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_root, open)
             return v
         }
+
+        /** One line per task on the widget. */
+        private fun short(title: String, max: Int = 22) = if (title.length <= max) title else title.take(max - 1).trimEnd() + "…"
 
         private class Row(val root: Int, val icon: Int, val name: Int, val value: Int, val bar: Int)
 

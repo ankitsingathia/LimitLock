@@ -1,5 +1,6 @@
 package com.limitlock.ui
 
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +50,8 @@ data class ScreenTimeDay(
     val hourly: List<Long>,
     /** Average of the saved days in the week before, or null if there are none yet. */
     val weekAvgMs: Long?,
+    /** Tasks from the Today list finished that day. */
+    val tasksDone: List<String> = emptyList(),
 )
 
 @Composable
@@ -119,6 +122,20 @@ fun ScreenTimeScreen(
             item {
                 SectionHeader("By hour")
                 HourChart(day.hourly)
+            }
+            if (day.tasksDone.isNotEmpty()) {
+                item { SectionHeader("Got done") }
+                item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface).padding(vertical = 6.dp)) {
+                        day.tasksDone.forEach { t ->
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Check, null, tint = p.accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Text(t, style = MaterialTheme.typography.bodyLarge, color = p.ink)
+                            }
+                        }
+                    }
+                }
             }
             if (day.apps.isNotEmpty()) {
                 item { SectionHeader("Apps") }

@@ -93,5 +93,8 @@ class HistoryDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "histo
         @Volatile private var instance: HistoryDb? = null
         fun get(ctx: Context): HistoryDb =
             instance ?: synchronized(this) { instance ?: HistoryDb(ctx.applicationContext).also { instance = it } }
+
+        /** For tests: close and forget the open database. */
+        internal fun resetForTests() = synchronized(this) { instance?.close(); instance = null }
     }
 }

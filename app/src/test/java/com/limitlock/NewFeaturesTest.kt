@@ -50,6 +50,8 @@ class NewFeaturesTest {
             ctx.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
         }
         resetHistoryDb()
+        com.limitlock.tasks.Tasks.resetForTests()
+        ctx.deleteDatabase("tasks.db")
     }
 
     /** A fixed local time: 2026-12-14 is a Monday. */

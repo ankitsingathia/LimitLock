@@ -14,35 +14,31 @@ import com.limitlock.R
 
 object Notes {
     const val SERVICE_ID = 1
-    private const val WATCH = "watch"
-    private const val ALERTS = "alerts"
+    private const val WATCH = "watch"   // replaced by the lock screen card channel in 1.5
+    const val CARD = "today"
+    const val ALERTS = "alerts"
     private const val UPDATES = "updates"
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        // Default importance (not "silent") so phones show it on the lock screen; no sound or buzz.
         nm.createNotificationChannel(
-            NotificationChannel(WATCH, "Running timer", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+            NotificationChannel(CARD, "Lock screen card", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Your next task and today's screen time, on the lock screen"
+                setShowBadge(false); setSound(null, null); enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            })
+        nm.deleteNotificationChannel(WATCH)
         nm.createNotificationChannel(
             NotificationChannel(ALERTS, "Time reminders", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(
             NotificationChannel(UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    private fun openApp(ctx: Context) = PendingIntent.getActivity(
+    fun openApp(ctx: Context) = PendingIntent.getActivity(
         ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    fun service(ctx: Context, text: String): Notification =
-        NotificationCompat.Builder(ctx, WATCH)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setColor(0xFF1D6A51.toInt())
-            .setContentTitle(text)
-            .setContentText("LimitLock")
-            .setOngoing(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openApp(ctx))
-            .build()
 
     @SuppressLint("MissingPermission")
     fun alert(ctx: Context, pkg: String, title: String, text: String) {

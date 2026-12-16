@@ -7,6 +7,7 @@ import com.limitlock.engine.BlockActivity
 import com.limitlock.focus.Focus
 import com.limitlock.limits.ExtraTime
 import com.limitlock.schedule.Schedules
+import com.limitlock.tasks.Tasks
 import com.limitlock.settings.Config
 
 /** Focus mode: every app except calls, messages, clock and camera closes the moment it opens. */
@@ -33,6 +34,15 @@ object SchedulePolicy : Policy {
         val s = Schedules.activeFor(m.ctx, m.pkg, m.now) ?: return null
         act.block(m.pkg, BlockActivity.SCHEDULE)
         return if (s.start == s.end) "${s.name}: closed all day" else "${s.name} until ${fmtClock(s.end)}"
+    }
+}
+
+/** "First things first": an app stays closed until the task that locks it is ticked off. */
+object TaskLockPolicy : Policy {
+    override fun check(m: Moment, act: Actions): String? {
+        val t = Tasks.lockFor(m.ctx, m.pkg, m.now) ?: return null
+        act.block(m.pkg, BlockActivity.TASK)
+        return "${act.name(m.pkg)} opens after: ${t.title}"
     }
 }
 

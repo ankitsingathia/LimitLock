@@ -16,7 +16,11 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 - **Schedules:** chosen apps stay closed on chosen days and times, e.g. games during work hours on weekdays. Windows can run past midnight. A running schedule can't be switched off until it ends.
 - **Pause before opening:** an optional 10-second "take a breath" screen each time a chosen app is opened, with today's use. Skipped if you come straight back within 2 minutes.
 - **5 more minutes:** a Block app at its limit can get 5 extra minutes once a day, but only after waiting 30 seconds on the block screen.
-- **Home screen widget:** today's screen time and unlocks at 2×2; stretch it to 4×2 to also see the three limited apps closest to their limit, with bars that turn amber at 80% and red at the limit. Shows the focus countdown while focus is on. Follows light and dark mode.
+- **Today list:** up to 5 things to get done today. Anything unfinished moves to tomorrow with a "carried 2 days" tag. Every block screen shows your next task, so the moment you reach for Instagram you see what you meant to do.
+- **Focus on a task:** start 25 minutes, 50 minutes or 1h 30m of focus from a task. The countdown shows the task, and when time's up LimitLock asks if it's done.
+- **First things first (optional):** chosen apps stay closed until a task is ticked off, e.g. no Instagram before "Gym".
+- **Lock screen card:** your next task and today's screen time on the lock screen, with Done, Add task and Focus 25m buttons. Works on every phone (it's LimitLock's ongoing notification). Needs the lock screen set to show notification content.
+- **Home screen widget:** today's screen time and unlocks at 2×2; stretch it to 4×2 to also see the three limited apps closest to their limit, with bars that turn amber at 80% and red at the limit. Shows your next task, or the focus countdown while focus is on. Can also go on the lock screen on phones that allow lock screen widgets. Follows light and dark mode.
 - **Focus tile:** add "Focus" to the Quick Settings panel to start focus mode from anywhere.
 - **Backup and restore:** limits, schedules, settings and all saved screen time history to a JSON file you keep. Restoring adds to what's on the phone and can't loosen a locked limit.
 - **Night summary** at 9:30 PM, a 7-day chart, average and streak for each app.

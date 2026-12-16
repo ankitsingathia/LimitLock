@@ -12,8 +12,9 @@ One Android module (`app`), Kotlin + Jetpack Compose, no server. Code is grouped
 | `focus` | Focus mode state (`Focus`) and the Quick Settings tile (`FocusTile`) |
 | `schedule` | Day-and-time schedules (`Schedule`, `Schedules`), including windows that run past midnight |
 | `widget` | Home screen widget (`LimitWidget`): plain RemoteViews layouts (`layout/widget_small`, `widget_wide`), refreshed by `Enforcer` once a minute while the screen is on. Only widget-safe views in those layouts (no plain `View`) |
+| `tasks` | The Today list (`Tasks`, its own `tasks.db`): at most 5 open a day, unfinished tasks roll over, done tasks kept for history |
 | `backup` | Export everything to one JSON file and restore it without loosening locked limits (`Backup`) |
-| `engine` | Everything that runs in the background: the Accessibility service (`Guard`), the decision loop (`Enforcer`), the foreground service (`WatchService`), the block screen (`BlockActivity`), reboot handling |
+| `engine` | Everything that runs in the background: the Accessibility service (`Guard`), the decision loop (`Enforcer`), the foreground service (`WatchService`) and its lock screen card (`LockCard`, buttons in `TaskActions`), the block screen (`BlockActivity`), reboot handling |
 | `engine/policy` | The rules that decide what happens to the app on screen (see below) |
 | `update` | Daily GitHub release check (`Updater`) and download + install (`UpdateInstaller`) |
 | `ui` | Compose screens and components. Screens take plain data and callbacks, so they render in tests without a phone |
@@ -29,7 +30,7 @@ Android ──"Instagram came to the front"──▶ Guard (Accessibility)
                                              │
                      asks each Policy in order, first answer wins
                                              │
-   FocusPolicy ─▶ QuietHoursPolicy ─▶ SchedulePolicy ─▶ PausePolicy ─▶ DailyLimitPolicy
+ Focus ─▶ QuietHours ─▶ Schedule ─▶ TaskLock ─▶ Pause ─▶ DailyLimit   (each ...Policy)
                                              │
                                Actions: block / notifyOnce
                                              │

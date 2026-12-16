@@ -42,6 +42,10 @@ import com.limitlock.backup.Backup
 import com.limitlock.focus.Focus
 import com.limitlock.focus.FocusTile
 import com.limitlock.widget.LimitWidget
+import com.limitlock.engine.LockCard
+import com.limitlock.tasks.Task
+import com.limitlock.tasks.Tasks
+import com.limitlock.ui.TaskSheetContent
 import com.limitlock.schedule.Schedule
 import com.limitlock.schedule.Schedules
 import com.limitlock.ui.ScheduleItem
@@ -169,8 +173,21 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
     var focusSheet by remember { mutableStateOf(false) }
     var focusUntil by remember { mutableLongStateOf(Focus.until(ctx)) }
     var focusStartedAt by remember { mutableLongStateOf(Focus.startedAt(ctx)) }
-    fun refreshFocus() { focusUntil = Focus.until(ctx); focusStartedAt = Focus.startedAt(ctx); FocusTile.refresh(ctx) }
+    fun refreshFocus() {
+        val changed = focusUntil != Focus.until(ctx)
+        focusUntil = Focus.until(ctx); focusStartedAt = Focus.startedAt(ctx)
+        if (changed) { FocusTile.refresh(ctx); LockCard.refresh(ctx) }
+    }
     LaunchedEffect(focusAsks) { if (focusAsks > 0 && !Focus.active(ctx)) focusSheet = true }
+
+    // ---- Today list ----
+    var tasks by remember { mutableStateOf<List<Task>>(emptyList()) }
+    var taskSheet by remember { mutableStateOf<Task?>(null) }
+    fun refreshTasks() { tasks = Tasks.today(ctx) }
+    fun tasksChanged() {
+        refreshTasks()
+        LockCard.refresh(ctx)
+    }
 
     // ---- schedules ----
     var scheduleOpen by remember { mutableStateOf(false) }
@@ -209,6 +226,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
         while (true) {
             refreshRules()
             refreshFocus()
+            refreshTasks()
             perms = Perms.check(ctx)
             val canRead = perms.usage
             val live = if (Enforcer.isLive) Enforcer.liveUsage() else null
@@ -240,7 +258,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
         withContext(Dispatchers.IO) { runCatching { UsageHistory.sync(ctx) } }   // save any day Android may soon forget
         historyVersion++
     }
-    LaunchedEffect(inScreenTime, stSelected, historyVersion, todayStats, byPkg, rules) {
+    LaunchedEffect(inScreenTime, stSelected, historyVersion, todayStats, byPkg, rules, tasks) {
         if (!inScreenTime) return@LaunchedEffect
         val today = Day.start()
         stLoading = stDay?.dayStart != stSelected
@@ -257,6 +275,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     },
                     unlocks = s.unlocks, opens = s.totalOpens, firstUse = s.firstUse, hourly = s.hourly,
                     weekAvgMs = UsageHistory.weekAverage(ctx, sel),
+                    tasksDone = Tasks.doneOn(ctx, sel).map { it.title },
                 )
             }
             Triple(day, UsageHistory.totals(ctx, sel, 7, todayStats?.totalMs), UsageHistory.oldestDay(ctx))
@@ -356,6 +375,16 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     screenTimeMs = if (perms.usage) todayStats?.totalMs else null,
                     unlocksToday = todayStats?.unlocks ?: 0,
                     onScreenTime = { stSelected = Day.start(); inScreenTime = true },
+                    tasks = tasks,
+                    onTaskAdd = { title ->
+                        when (Tasks.add(ctx, title)) {
+                            Tasks.AddResult.Full -> say("That's ${Tasks.MAX_OPEN} for today. Finish one first.")
+                            else -> {}
+                        }
+                        tasksChanged()
+                    },
+                    onTaskToggle = { t -> Tasks.setDone(ctx, t.id, !t.done); tasksChanged() },
+                    onTaskOpen = { taskSheet = it },
                     onFocusUndo = {
                         if (Focus.undo(ctx)) scope.launch { snack.showSnackbar("Focus mode cancelled") }
                         refreshFocus()
@@ -426,6 +455,40 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                         }
                     },
                     onEnableGuard = { Perms.openAccessibility(ctx) },
+                )
+            }
+        }
+    }
+
+    taskSheet?.let { t ->
+        val st = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        fun close(msg: String?) {
+            scope.launch { st.hide() }.invokeOnCompletion {
+                taskSheet = null
+                tasksChanged()
+                if (msg != null) say(msg)
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { taskSheet = null },
+            sheetState = st,
+            containerColor = p.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = p.line) },
+        ) {
+            Column(Modifier.verticalScrollSafe()) {
+                TaskSheetContent(
+                    task = t, apps = apps, focusOn = focusUntil > System.currentTimeMillis(),
+                    onSave = { title, locks -> Tasks.update(ctx, t.id, title, locks); close("Saved") },
+                    onFocus = { m ->
+                        if (Focus.start(ctx, m, taskId = t.id, taskTitle = t.title)) {
+                            refreshFocus()
+                            WatchService.startIfNeeded(ctx)
+                            close("Focus on \"${t.title}\" for ${fmtMin(m)}. You have 1 minute to undo.")
+                        } else close("Focus is already on")
+                    },
+                    onToggleDone = { Tasks.setDone(ctx, t.id, !t.done); close(null) },
+                    onDelete = { Tasks.remove(ctx, t.id); close("Task deleted") },
                 )
             }
         }

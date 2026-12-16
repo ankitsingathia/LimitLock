@@ -39,6 +39,7 @@ import com.limitlock.limits.KnownApps
 import com.limitlock.limits.Levels
 import com.limitlock.limits.Rule
 import com.limitlock.limits.RuleStore
+import com.limitlock.tasks.Task
 
 @Composable
 fun HomeScreen(
@@ -63,6 +64,10 @@ fun HomeScreen(
     screenTimeMs: Long? = null,
     unlocksToday: Int = 0,
     onScreenTime: () -> Unit = {},
+    tasks: List<Task>? = null,
+    onTaskAdd: (String) -> Unit = {},
+    onTaskToggle: (Task) -> Unit = {},
+    onTaskOpen: (Task) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val limited = remember(rules, apps) {
@@ -99,6 +104,8 @@ fun HomeScreen(
                 Text(quietLabel, style = MaterialTheme.typography.labelMedium, color = p.ink)
             }
         }
+
+        if (tasks != null) item { TodaySection(tasks, apps, onTaskAdd, onTaskToggle, onTaskOpen) }
 
         if (screenTimeMs != null) item { ScreenTimeCard(screenTimeMs, unlocksToday, onScreenTime) }
 

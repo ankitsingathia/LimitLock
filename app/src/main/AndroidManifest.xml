@@ -92,6 +92,10 @@
         </service>
 
         <receiver
+            android:name=".engine.TaskActions"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.LimitWidget"
             android:exported="false"
             android:label="LimitLock">

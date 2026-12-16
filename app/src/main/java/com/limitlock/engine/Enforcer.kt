@@ -16,6 +16,7 @@ import com.limitlock.engine.policy.Moment
 import com.limitlock.engine.policy.Policies
 import com.limitlock.history.UsageHistory
 import com.limitlock.schedule.Schedules
+import com.limitlock.tasks.Tasks
 import com.limitlock.update.Updater
 import com.limitlock.widget.LimitWidget
 import com.limitlock.core.AlertLog
@@ -66,6 +67,9 @@ object Enforcer {
     private var lastBlockPkg: String? = null
     private var lastBlockAt = 0L
     private var lastNote = ""
+    private var lastCard: LockCard.Content? = null
+    private var screenMs: Long? = null
+    private var screenAt = 0L
     private val names = HashMap<String, String>()
     private var homes: Set<String> = emptySet()
     private var launchable: Set<String> = emptySet()
@@ -89,6 +93,7 @@ object Enforcer {
         override fun run() {
             val now = System.currentTimeMillis()
             try { step(now) } catch (t: Throwable) { Log.w(TAG, "check failed", t) }
+            Focus.endedTaskToAsk(app, now)?.let { (id, title) -> LockCard.askFocusDone(app, id, title); refreshCard() }
             if (now - updateCheckedAt > 15 * 60_000L) {
                 updateCheckedAt = now
                 Updater.checkIfDue(app, now)
@@ -170,7 +175,13 @@ object Enforcer {
         if (!::app.isInitialized) return
         if (rulesDirty) { rulesDirty = false; rules = RuleStore.all(app) }
         val focusLeft = Focus.remaining(app, now)
-        if (rules.isEmpty() && focusLeft <= 0L && !Schedules.anyOn(app)) return
+        if (rules.isEmpty() && focusLeft <= 0L && !Schedules.anyOn(app)) {
+            // Nothing to enforce, but the lock screen card still shows tasks and screen time.
+            if (isLive) rollDay(now)
+            maybeSendSummary(now) { 0L }
+            setNote("", now)
+            return
+        }
         refreshPackages(now)
 
         val cur: String?
@@ -188,7 +199,7 @@ object Enforcer {
             used = { du.usedMs(it, now) }
         }
         maybeSendSummary(now, used)
-        setNote(decide(cur, now, used, focusLeft))
+        setNote(decide(cur, now, used, focusLeft), now)
     }
 
     private fun decide(pkg: String?, now: Long, used: (String) -> Long, focusLeft: Long): String {
@@ -245,14 +256,22 @@ object Enforcer {
 
     /** Once a day after 9:30 PM: how each limited app went. */
     private fun maybeSendSummary(now: Long, used: (String) -> Long) {
-        if (rules.isEmpty() || !Config.summaryOn(app) || Config.minuteOfDay(now) < Config.SUMMARY_AT_MIN) return
+        if (!Config.summaryOn(app) || Config.minuteOfDay(now) < Config.SUMMARY_AT_MIN) return
+        val (done, total) = Tasks.count(app, Day.start(now))
+        if (rules.isEmpty() && total == 0) return
         if (!alerts.once("summary")) return
+        val taskLine = if (total > 0) "Tasks: $done of $total done" else null
+        if (rules.isEmpty()) {
+            Notes.alert(app, "summary", "Today: $done of $total tasks done",
+                Tasks.today(app, now).joinToString("\n") { (if (it.done) "✓ " else "○ ") + it.title })
+            return
+        }
         val lines = rules.entries.sortedByDescending { used(it.key) }.map { (pkg, r) ->
             val u = used(pkg)
             "${name(pkg)}: ${fmtDur(u)} of ${fmtMin(r.limitMin)}${if (u > r.limitMs + 60_000L) " (over)" else ""}"
         }
         val kept = rules.count { used(it.key) <= it.value.limitMs + 60_000L }   // a Block app can run a few seconds past
-        Notes.alert(app, "summary", "Today: $kept of ${rules.size} limits kept", lines.joinToString("\n"))
+        Notes.alert(app, "summary", "Today: $kept of ${rules.size} limits kept", (listOfNotNull(taskLine) + lines).joinToString("\n"))
     }
 
     private fun refreshPackages(now: Long) {
@@ -270,10 +289,44 @@ object Enforcer {
         catch (_: Exception) { pkg }
     }
 
-    private fun setNote(text: String) {
-        if (!WatchService.running || text == lastNote) return
+    private fun setNote(text: String, now: Long = System.currentTimeMillis()) {
         lastNote = text
-        try { app.getSystemService(NotificationManager::class.java).notify(Notes.SERVICE_ID, Notes.service(app, text)) }
+        postCard(now)
+    }
+
+    /** Re-posts the lock screen card, but only when what it says has changed. */
+    private fun postCard(now: Long) {
+        if (!WatchService.running || !::app.isInitialized) return
+        val c = LockCard.read(app, lastNote, screenTime(now), now)
+        if (c == lastCard) return
+        lastCard = c
+        try { app.getSystemService(NotificationManager::class.java).notify(Notes.SERVICE_ID, LockCard.build(app, c)) }
         catch (_: Exception) {}
+    }
+
+    /** Tasks or focus changed outside the engine: redraw the card now. Main thread. */
+    fun refreshCard() {
+        lastCard = null
+        postCard(System.currentTimeMillis())
+    }
+
+    /** The card shows the card for the service's first post too. */
+    fun cardFor(status: String): android.app.Notification {
+        val now = System.currentTimeMillis()
+        return LockCard.build(app, LockCard.read(app, status, screenTime(now), now).also { lastCard = it })
+    }
+
+    /** Today's screen time for the card, worked out at most once a minute. Same count as the Screen time page. */
+    private fun screenTime(now: Long): Long? {
+        if (now - screenAt < 60_000L && screenMs != null) return screenMs
+        screenAt = now
+        val counts = when {
+            isLive -> liveUsage(now)
+            polled?.dayStart == Day.start(now) -> polled!!.all(now)
+            else -> null
+        }
+        val keep = UsageHistory.appFilter(app)
+        screenMs = counts?.filterKeys(keep)?.values?.sum()
+        return screenMs
     }
 }

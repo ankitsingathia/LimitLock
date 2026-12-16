@@ -19,6 +19,7 @@ import com.limitlock.engine.policy.PauseGate
 import com.limitlock.focus.Focus
 import com.limitlock.limits.ExtraTime
 import com.limitlock.schedule.Schedules
+import com.limitlock.tasks.Tasks
 import com.limitlock.limits.RuleStore
 import com.limitlock.settings.Config
 import com.limitlock.ui.AppInfo
@@ -69,7 +70,16 @@ class BlockActivity : ComponentActivity() {
         val rule = RuleStore.all(this)[pkg]
         val now = System.currentTimeMillis()
         if (content.value == null || now - shownAt.longValue > BREAK_RESET_MS) shownAt.longValue = now
-        content.value = when (mode) {
+        val lock = if (mode == TASK) Tasks.lockFor(this, pkg, now) else null
+        taskId = lock?.id ?: 0L
+        val base = when (mode) {
+            TASK -> BlockContent(
+                app, "First things first",
+                if (lock != null) "$label opens once this is done. Tick it off here or in LimitLock."
+                else "$label is free to open again.",
+                primary = "Close", secondary = if (lock != null) "It's done, open $label" else "Open $label",
+                task = lock?.title, taskLabel = "Do this first",
+            )
             FOCUS -> BlockContent(
                 app, "Focus mode is on",
                 "$label stays closed until focus ends. Calls and messages still work.",
@@ -120,7 +130,16 @@ class BlockActivity : ComponentActivity() {
                 secondaryEnabledAt = if (extraArmed) armedAt + ExtraTime.WAIT_MS else null,
             )
         }
+        // Every screen points at the Today list: the focus task while focusing, otherwise the next task.
+        val focusTask = if (mode == FOCUS) Focus.task(this, now) else null
+        content.value = when {
+            base.task != null -> base
+            focusTask != null -> base.copy(task = focusTask, taskLabel = "You're working on")
+            else -> Tasks.next(this, now)?.let { base.copy(task = it.title) } ?: base
+        }
     }
+
+    private var taskId = 0L
 
     private var armedAt = 0L
 
@@ -128,6 +147,14 @@ class BlockActivity : ComponentActivity() {
     private fun secondary() {
         when (mode) {
             PAUSE -> { PauseGate.allow(pkg); openApp() }
+            TASK -> {
+                if (taskId != 0L) {
+                    Tasks.setDone(this, taskId, true)
+                    LockCard.refresh(this)
+                }
+                PauseGate.allow(pkg)
+                openApp()
+            }
             NUDGE -> finish()   // "Keep using": the app is still behind this screen
             LIMIT -> {
                 if (!extraArmed) {
@@ -165,6 +192,7 @@ class BlockActivity : ComponentActivity() {
         const val NUDGE = "nudge"
         const val SCHEDULE = "schedule"
         const val PAUSE = "pause"
+        const val TASK = "task"
         /** How long the pause before opening lasts before "Open" can be tapped. */
         const val PAUSE_MS = 10_000L
         private const val EXTRA_MODE = "mode"

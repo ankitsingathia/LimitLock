@@ -53,7 +53,6 @@ fun ScheduleSheetContent(
     var start by remember(key) { mutableIntStateOf(initial?.start ?: 9 * 60) }
     var end by remember(key) { mutableIntStateOf(initial?.end ?: 18 * 60) }
     var chosen by remember(key) { mutableStateOf(initial?.apps ?: emptySet()) }
-    var query by remember(key) { mutableStateOf("") }
     val locked = active
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
@@ -118,47 +117,7 @@ fun ScheduleSheetContent(
         )
 
         Label("Apps · ${chosen.size} chosen", top = 20.dp)
-        BasicTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink), cursorBrush = SolidColor(p.ink),
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.track)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            decorationBox = { inner ->
-                if (query.isEmpty()) Text("Search apps", style = MaterialTheme.typography.bodyLarge, color = p.muted)
-                inner()
-            },
-        )
-        Spacer(Modifier.height(6.dp))
-        if (apps == null) {
-            Text("Loading apps…", style = MaterialTheme.typography.bodyMedium, color = p.muted, modifier = Modifier.padding(vertical = 12.dp))
-        } else {
-            val q = query.trim().lowercase()
-            // Chosen apps first, so they are easy to find and untick.
-            val shown = apps.filter { q.isEmpty() || it.label.lowercase().contains(q) }
-                .sortedBy { if (it.pkg in chosen) 0 else 1 }
-            shown.forEach { a ->
-                val on = a.pkg in chosen
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = !locked) { chosen = if (on) chosen - a.pkg else chosen + a.pkg }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIcon(a, 36.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(a.label, style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Box(
-                        Modifier.size(24.dp).clip(CircleShape)
-                            .background(if (on) p.ink else p.surface)
-                            .border(1.5.dp, if (on) p.ink else p.line, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) { if (on) Icon(Icons.Filled.Check, null, tint = p.bg, modifier = Modifier.size(16.dp)) }
-                }
-            }
-            if (shown.isEmpty()) Text("No app matches \"$query\".", style = MaterialTheme.typography.bodyMedium,
-                color = p.muted, modifier = Modifier.padding(vertical = 12.dp))
-        }
+        AppChecklist(apps, chosen, enabled = !locked) { chosen = it }
 
         val ready = !locked && name.isNotBlank() && days.isNotEmpty() && chosen.isNotEmpty()
         Spacer(Modifier.height(20.dp))
@@ -190,4 +149,50 @@ fun ScheduleSheetContent(
             Text("Delete schedule", style = MaterialTheme.typography.labelLarge, color = if (locked) p.line else p.block)
         }
     }
+}
+
+/** Searchable app list with round ticks. Chosen apps float to the top. Shared by schedules and tasks. */
+@Composable
+internal fun AppChecklist(apps: List<AppInfo>?, chosen: Set<String>, enabled: Boolean, onChange: (Set<String>) -> Unit) {
+    val p = LocalPalette.current
+    var query by remember { mutableStateOf("") }
+    BasicTextField(
+        value = query, onValueChange = { query = it }, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink), cursorBrush = SolidColor(p.ink),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.track)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        decorationBox = { inner ->
+            if (query.isEmpty()) Text("Search apps", style = MaterialTheme.typography.bodyLarge, color = p.muted)
+            inner()
+        },
+    )
+    Spacer(Modifier.height(6.dp))
+    if (apps == null) {
+        Text("Loading apps…", style = MaterialTheme.typography.bodyMedium, color = p.muted, modifier = Modifier.padding(vertical = 12.dp))
+        return
+    }
+    val q = query.trim().lowercase()
+    val shown = apps.filter { q.isEmpty() || it.label.lowercase().contains(q) }.sortedBy { if (it.pkg in chosen) 0 else 1 }
+    shown.forEach { a ->
+        val on = a.pkg in chosen
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = enabled) { onChange(if (on) chosen - a.pkg else chosen + a.pkg) }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(a, 36.dp)
+            Spacer(Modifier.width(14.dp))
+            Text(a.label, style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.size(24.dp).clip(CircleShape)
+                    .background(if (on) p.ink else p.surface)
+                    .border(1.5.dp, if (on) p.ink else p.line, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (on) Icon(Icons.Filled.Check, null, tint = p.bg, modifier = Modifier.size(16.dp)) }
+        }
+    }
+    if (shown.isEmpty()) Text("No app matches \"$query\".", style = MaterialTheme.typography.bodyMedium,
+        color = p.muted, modifier = Modifier.padding(vertical = 12.dp))
 }
