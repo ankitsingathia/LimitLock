@@ -3,7 +3,7 @@ package com.limitlock.settings
 import android.content.Context
 import com.limitlock.core.Day
 
-/** App-wide settings: quiet hours and the nightly summary. */
+/** App-wide settings: quiet hours, the nightly summary and the weekly review. */
 object Config {
     const val SUMMARY_AT_MIN = 21 * 60 + 30   // 9:30 PM
 
@@ -13,6 +13,8 @@ object Config {
     fun quietStart(ctx: Context) = prefs(ctx).getInt("quietStart", 23 * 60)
     fun quietEnd(ctx: Context) = prefs(ctx).getInt("quietEnd", 6 * 60)
     fun summaryOn(ctx: Context) = prefs(ctx).getBoolean("summaryOn", true)
+    fun weeklyOn(ctx: Context) = prefs(ctx).getBoolean("weeklyOn", true)
+    fun setWeekly(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("weeklyOn", on).apply()
 
     fun minuteOfDay(now: Long = System.currentTimeMillis()) = ((now - Day.start(now)) / 60_000L).toInt()
 

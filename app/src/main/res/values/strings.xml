@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="guard_description">LimitLock uses this to know which app is open the moment it opens, so it can count your time live and close an app when its limit, quiet hours or focus mode says so. It only checks which app is open. It does not read what is on your screen or what you type, and nothing leaves your phone.</string>
+    <string name="guard_description">LimitLock uses this to know which app is open the moment it opens, so it can count your time live and close an app when its limit, a schedule, quiet hours or focus mode says so. Two things read a little more, and only if you switch them on: Close websites too reads the address bar of Chrome, Samsung Internet, Edge, Brave and Firefox, and Strict mode checks whether a Settings screen shows LimitLock. It never reads what you type, and nothing leaves your phone.</string>
     <string name="widget_today">Today</string>
     <string name="widget_no_limits">No limits yet. Tap to add one.</string>
     <string name="widget_description">Today\'s screen time, your next task, and how close your limited apps are to their limit.</string>

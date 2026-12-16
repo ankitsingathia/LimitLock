@@ -43,8 +43,14 @@ import com.limitlock.focus.Focus
 import com.limitlock.focus.FocusTile
 import com.limitlock.widget.LimitWidget
 import com.limitlock.engine.LockCard
+import com.limitlock.tasks.Reminders
 import com.limitlock.tasks.Task
 import com.limitlock.tasks.Tasks
+import com.limitlock.engine.Guard
+import com.limitlock.review.WeekReview
+import com.limitlock.strict.Strict
+import com.limitlock.ui.WeekScreen
+import com.limitlock.web.Sites
 import com.limitlock.ui.TaskSheetContent
 import com.limitlock.schedule.Schedule
 import com.limitlock.schedule.Schedules
@@ -79,12 +85,13 @@ import com.limitlock.usage.DayUsage
 class MainActivity : ComponentActivity() {
     private val resumes = mutableIntStateOf(0)
     private val focusAsks = mutableIntStateOf(0)
+    private val weekAsks = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handle(intent)
-        setContent { LimitTheme { App(resumes.intValue, focusAsks.intValue) } }
+        setContent { LimitTheme { App(resumes.intValue, focusAsks.intValue, weekAsks.intValue) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -93,17 +100,20 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** Opened from the Focus tile: go straight to the focus picker. */
+    /** Opened from the Focus tile (straight to the focus picker) or the weekly review notification. */
     private fun handle(i: Intent?) {
-        if (i?.getStringExtra(EXTRA_OPEN) == OPEN_FOCUS) {
-            focusAsks.intValue++
-            i.removeExtra(EXTRA_OPEN)
+        when (i?.getStringExtra(EXTRA_OPEN)) {
+            OPEN_FOCUS -> focusAsks.intValue++
+            OPEN_WEEK -> weekAsks.intValue++
+            else -> return
         }
+        i.removeExtra(EXTRA_OPEN)
     }
 
     companion object {
         const val EXTRA_OPEN = "open"
         const val OPEN_FOCUS = "focus"
+        const val OPEN_WEEK = "week"
     }
 
     override fun onResume() {
@@ -134,13 +144,13 @@ private fun loadApps(ctx: Context): List<AppInfo> {
         .sortedBy { it.label.lowercase() }
 }
 
-private enum class Screen { Setup, Home, Picker, Settings, ScreenTime }
+private enum class Screen { Setup, Home, Picker, Settings, ScreenTime, Week }
 
 private fun scheduleItems(ctx: Context, now: Long = System.currentTimeMillis()) =
     Schedules.all(ctx).map { ScheduleItem(it.id, it.name, it.summary(), it.on, Schedules.isActive(it, now)) }
 
 @Composable
-private fun App(resumes: Int, focusAsks: Int = 0) {
+private fun App(resumes: Int, focusAsks: Int = 0, weekAsks: Int = 0) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -158,7 +168,10 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
     var picking by remember { mutableStateOf(false) }
     var inSettings by remember { mutableStateOf(false) }
     var inScreenTime by remember { mutableStateOf(false) }
+    var inWeek by remember { mutableStateOf(false) }
     var todayStats by remember { mutableStateOf<DayStats?>(null) }
+    var opensToday by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var strictAsk by remember { mutableStateOf<Int?>(null) }
     fun readSettings() = SettingsState(
         Config.quietOn(ctx), Config.quietStart(ctx), Config.quietEnd(ctx), Config.quietActive(ctx),
         Config.summaryOn(ctx),
@@ -167,6 +180,12 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
         updateStatus = Updater.status(ctx),
         updatesAvailable = Updater.repo.isNotBlank(),
         schedules = scheduleItems(ctx),
+        guardOn = Guard.isEnabled(ctx),
+        sitesOn = Sites.on(ctx),
+        strictUntil = Strict.until(ctx).takeIf { it > System.currentTimeMillis() } ?: 0L,
+        strictWithFocus = Strict.withFocus(ctx),
+        strictFocusLocked = Strict.withFocus(ctx) && Focus.active(ctx),
+        weeklyOn = Config.weeklyOn(ctx),
     )
     var settings by remember { mutableStateOf(readSettings()) }
     var sheetPkg by remember { mutableStateOf<String?>(null) }
@@ -187,6 +206,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
     fun tasksChanged() {
         refreshTasks()
         LockCard.refresh(ctx)
+        Reminders.schedule(ctx)
     }
 
     // ---- schedules ----
@@ -233,6 +253,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
             val t = System.currentTimeMillis()
             val du = withContext(Dispatchers.Default) { if (canRead) DayUsage.today(ctx) else null }
             usage = live ?: du?.all(t) ?: emptyMap()
+            opensToday = if (live != null) Enforcer.liveOpens() else du?.allOpens() ?: emptyMap()
             todayStats = du?.let { d ->
                 withContext(Dispatchers.Default) { UsageHistory.withLive(ctx, d.stats(t, UsageHistory.appFilter(ctx)), live.orEmpty()) }
             }
@@ -281,6 +302,18 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
             Triple(day, UsageHistory.totals(ctx, sel, 7, todayStats?.totalMs), UsageHistory.oldestDay(ctx))
         }
         stDay = loaded.first; stWeek = loaded.second; savedSince = loaded.third; stLoading = false
+    }
+
+    // ---- weekly review ----
+    var week by remember { mutableStateOf<WeekReview?>(null) }
+    val labels = remember(inWeek) { if (inWeek) UsageHistory.labels(ctx) else emptyMap() }
+    LaunchedEffect(weekAsks) { if (weekAsks > 0) inWeek = true }
+    LaunchedEffect(inWeek) {
+        if (!inWeek) return@LaunchedEffect
+        week = withContext(Dispatchers.IO) {
+            runCatching { UsageHistory.sync(ctx) }
+            WeekReview.build(ctx)
+        }
     }
 
     // ---- backup to / restore from a file the person picks ----
@@ -336,6 +369,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
 
     val screen = when {
         !perms.usage || !setupDone || showSetup -> Screen.Setup
+        inWeek -> Screen.Week
         inSettings -> Screen.Settings
         inScreenTime -> Screen.ScreenTime
         picking -> Screen.Picker
@@ -344,6 +378,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
     BackHandler(enabled = screen == Screen.Picker) { picking = false }
     BackHandler(enabled = screen == Screen.Settings) { inSettings = false }
     BackHandler(enabled = screen == Screen.ScreenTime) { inScreenTime = false }
+    BackHandler(enabled = screen == Screen.Week) { inWeek = false }
     BackHandler(enabled = showSetup && perms.usage && setupDone) { showSetup = false }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
@@ -358,7 +393,9 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     day = stDay?.takeIf { it.dayStart == stSelected }, loading = stLoading, week = stWeek,
                     selected = stSelected, today = Day.start(now), savedSince = savedSince,
                     onDay = { stSelected = it }, onApp = { sheetPkg = it }, onBack = { inScreenTime = false },
+                    onWeek = { inWeek = true },
                 )
+                Screen.Week -> WeekScreen(week, byPkg, labels, onBack = { inWeek = false })
                 Screen.Picker -> PickerScreen(apps, usage, rules, onPick = { sheetPkg = it }, onBack = { picking = false })
                 Screen.Home -> HomeScreen(
                     rules, pending, usage, byPkg, perms, now,
@@ -385,6 +422,7 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     },
                     onTaskToggle = { t -> Tasks.setDone(ctx, t.id, !t.done); tasksChanged() },
                     onTaskOpen = { taskSheet = it },
+                    opens = opensToday,
                     onFocusUndo = {
                         if (Focus.undo(ctx)) scope.launch { snack.showSnackbar("Focus mode cancelled") }
                         refreshFocus()
@@ -423,12 +461,51 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     },
                     onBackup = { saveBackup.launch(Backup.fileName()) },
                     onRestore = { openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+                    onSites = { on ->
+                        Sites.setOn(ctx, on)
+                        Guard.instance?.syncEvents()
+                        settings = readSettings()
+                    },
+                    onStrict = { strictAsk = it },
+                    onStrictFocus = { on ->
+                        if (!Strict.setWithFocus(ctx, on)) say("Strict mode is keeping this focus session. Change it after focus ends.")
+                        Guard.instance?.syncEvents()
+                        settings = readSettings()
+                    },
+                    onWeekly = { Config.setWeekly(ctx, it); settings = readSettings() },
                 )
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) { data ->
             Snackbar(data, containerColor = p.ink, contentColor = p.bg, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
         }
+    }
+
+    strictAsk?.let { choice ->
+        val end = Strict.choiceEnd(choice)
+        val endText = if (choice == 2) "midnight" else fmtClock(Config.minuteOfDay(end))
+        AlertDialog(
+            onDismissRequest = { strictAsk = null },
+            containerColor = p.surface,
+            title = { Text("Strict mode until $endText?", color = p.ink) },
+            text = {
+                Text(
+                    "Until then, Settings pages that show LimitLock (App info, Accessibility, uninstall) close as soon as they open. " +
+                        "You can't end it early.",
+                    color = p.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    strictAsk = null
+                    if (Strict.startUntil(ctx, end)) say("Strict mode on until $endText")
+                    else say("Strict mode already runs past $endText")
+                    Guard.instance?.syncEvents()
+                    settings = readSettings()
+                }) { Text("Turn on", color = p.ink) }
+            },
+            dismissButton = { TextButton(onClick = { strictAsk = null }) { Text("Cancel", color = p.muted) } },
+        )
     }
 
     if (focusSheet) {
@@ -479,7 +556,11 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
             Column(Modifier.verticalScrollSafe()) {
                 TaskSheetContent(
                     task = t, apps = apps, focusOn = focusUntil > System.currentTimeMillis(),
-                    onSave = { title, locks -> Tasks.update(ctx, t.id, title, locks); close("Saved") },
+                    onSave = { title, locks, repeat, remindAt ->
+                        Tasks.update(ctx, t.id, title, locks, repeat, remindAt)
+                        Tasks.get(ctx, t.id)?.let { Reminders.changed(ctx, it) }
+                        close("Saved")
+                    },
                     onFocus = { m ->
                         if (Focus.start(ctx, m, taskId = t.id, taskTitle = t.title)) {
                             refreshFocus()
@@ -565,9 +646,11 @@ private fun App(resumes: Int, focusAsks: Int = 0) {
                     hasPending = pending.containsKey(pkg),
                     pend = pending[pkg],
                     history = history,
+                    opensToday = opensToday[pkg] ?: 0,
                     onSave = { r ->
                         val res = RuleStore.save(ctx, pkg, r)
-                        saved(res, "${app.label}: ${fmtMin(r.limitMin)} a day, ${Levels.name(r.level)}")
+                        saved(res, "${app.label}: ${fmtMin(r.limitMin)} a day" +
+                            (if (r.opens > 0) ", ${r.opens} opens" else "") + ", ${Levels.name(r.level)}")
                     },
                     onRemove = {
                         val res = RuleStore.save(ctx, pkg, null)

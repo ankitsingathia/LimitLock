@@ -212,7 +212,7 @@ class ScreensTest {
     }
 
     @Test fun task_sheet() = shot("29_task_sheet") {
-        SheetFrame { TaskSheetContent(todayTasks[1], apps, focusOn = false, onSave = { _, _ -> }, onFocus = {}, onToggleDone = {}, onDelete = {}) }
+        SheetFrame { TaskSheetContent(todayTasks[1], apps, focusOn = false, onSave = { _, _, _, _ -> }, onFocus = {}, onToggleDone = {}, onDelete = {}) }
     }
 
     @Test fun block_task() = shot("30_block_task", dark = true) {
@@ -261,6 +261,78 @@ class ScreensTest {
 
     @Test fun schedule_new_dark() = shot("22_schedule_new_dark", dark = true) {
         SheetFrame { ScheduleSheetContent(null, apps, active = false, onSave = {}, onRemove = {}) }
+    }
+
+    // ---------- 1.6.0 ----------
+
+    @Test fun sheet_opens() = shot("33_sheet_opens") {
+        SheetFrame {
+            AppSheetContent(ig, 42 * min, Rule(60, 3, old, opens = 10), false, null, null, now, {}, {}, opensToday = 7)
+        }
+    }
+
+    private val gymDaily = Task(2, "Gym", Day.start(now), now, locks = setOf("com.instagram.android"),
+        repeat = com.limitlock.tasks.Repeat.WEEKDAYS, remindAt = 7 * 60, series = now)
+
+    @Test fun task_sheet_repeat() = shot("34_task_sheet_repeat") {
+        SheetFrame { TaskSheetContent(gymDaily, apps, focusOn = false, onSave = { _, _, _, _ -> }, onFocus = {}, onToggleDone = {}, onDelete = {}) }
+    }
+
+    @Test fun home_repeat_opens() = shot("35_home_repeat_opens") {
+        HomeScreen(rules + ("com.instagram.android" to Rule(60, 3, old, opens = 10)), emptyMap(), usage, byPkg, allOn, now,
+            {}, {}, {}, {}, null, clockOverride = now, screenTimeMs = 4 * 60 * min, unlocksToday = 51,
+            tasks = listOf(todayTasks[0], gymDaily, todayTasks[2].copy(remindAt = 16 * 60), todayTasks[3]),
+            opens = mapOf("com.instagram.android" to 7))
+    }
+
+    @Test @Config(qualifiers = "w400dp-h2000dp-xxhdpi")
+    fun settings_160() = shot("36_settings_strict_web") {
+        SettingsScreen(
+            SettingsState(true, 23 * 60, 6 * 60, false, true, "1.6.0", sitesOn = true,
+                strictUntil = Day.start(now) + (18 * 60 + 40) * min, strictWithFocus = true, weeklyOn = true),
+            { _, _, _ -> }, {}, {}, {},
+        )
+    }
+
+    private fun weekReview(): com.limitlock.review.WeekReview {
+        val from = Day.shift(Day.start(now), -6)
+        fun st(i: Int, ig: Int, yt: Int, wa: Int) = com.limitlock.usage.DayStats(Day.shift(from, i),
+            mapOf("com.instagram.android" to ig * min, "com.google.android.youtube" to yt * min, "com.whatsapp" to wa * min),
+            mapOf("com.instagram.android" to 8), 50, null, List(24) { 0L })
+        val week = listOf(st(0, 55, 40, 60), st(1, 48, 30, 55), st(2, 70, 90, 50), st(3, 40, 20, 45), st(4, 62, 45, 70), st(5, 95, 120, 40), st(6, 50, 35, 50))
+        val before = (0..6).map { st(it - 7, 80, 75, 60) }
+        return com.limitlock.review.WeekReview.compute(from, week, before, rules,
+            listOf(Task(1, "Gym", from, now, doneAt = now), Task(2, "Renew driving licence", Day.start(now), now, carried = 4),
+                Task(3, "Pay phone bill", from, now, doneAt = now), Task(4, "Call the bank", from, now, doneAt = now)))
+    }
+
+    @Test @Config(qualifiers = "w400dp-h1200dp-xxhdpi")
+    fun week_review() = shot("37_week_review") {
+        com.limitlock.ui.WeekScreen(weekReview(), byPkg, emptyMap(), onBack = {})
+    }
+
+    @Test fun week_review_dark() = shot("38_week_review_dark", dark = true) {
+        com.limitlock.ui.WeekScreen(weekReview(), byPkg, emptyMap(), onBack = {})
+    }
+
+    @Test fun block_opens() = shot("39_block_opens", dark = true) {
+        BlockScreen(BlockContent(ig, "Instagram is done\nfor today",
+            "You opened it 10 times, your limit for a day. It opens again at midnight, in 6h 12m.", "Close",
+            task = "Finish electricity report"),
+            shownAt = now - 20_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun block_strict() = shot("40_block_strict", dark = true) {
+        BlockScreen(BlockContent(AppInfo("com.android.settings", "Settings", null), "Strict mode is on",
+            "Settings pages that can switch LimitLock off or remove it stay closed until it ends. Everything else works as usual.",
+            "Close", countdownTo = now + 83 * min, showBreak = false),
+            shownAt = now - 5_000L, nowOverride = now, onPrimary = {})
+    }
+
+    @Test fun block_website() = shot("41_block_website", dark = true) {
+        BlockScreen(BlockContent(ig, "instagram.com is off\nright now",
+            "Work hours keeps it closed until 6:00 PM.", "Close"),
+            shownAt = now - 20_000L, nowOverride = now, onPrimary = {})
     }
 
     @Composable private fun SheetFrame(content: @Composable () -> Unit) {

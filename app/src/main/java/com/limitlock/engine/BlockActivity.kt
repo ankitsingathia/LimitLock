@@ -22,6 +22,8 @@ import com.limitlock.schedule.Schedules
 import com.limitlock.tasks.Tasks
 import com.limitlock.limits.RuleStore
 import com.limitlock.settings.Config
+import com.limitlock.strict.Strict
+import com.limitlock.web.Sites
 import com.limitlock.ui.AppInfo
 import com.limitlock.ui.BlockContent
 import com.limitlock.ui.BlockScreen
@@ -36,6 +38,7 @@ class BlockActivity : ComponentActivity() {
     private val shownAt = mutableLongStateOf(System.currentTimeMillis())
     private var mode = LIMIT
     private var pkg = ""
+    private var web = false
     private var extraArmed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +67,10 @@ class BlockActivity : ComponentActivity() {
         mode = i.getStringExtra(EXTRA_MODE) ?: LIMIT
         if (i.getStringExtra(EXTRA_PKG) != pkg) extraArmed = false
         pkg = i.getStringExtra(EXTRA_PKG) ?: ""
-        val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("This app")
+        web = i.getBooleanExtra(EXTRA_WEB, false)
+        val appLabel = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault("This app")
+        // On a website the screens talk about the site, so it's clear why the browser page went away.
+        val label = if (web) Sites.siteOf(pkg) ?: appLabel else appLabel
         val icon = runCatching { packageManager.getApplicationIcon(pkg).toBitmap(192, 192).asImageBitmap() }.getOrNull()
         val app = AppInfo(pkg, label, icon)
         val rule = RuleStore.all(this)[pkg]
@@ -73,6 +79,21 @@ class BlockActivity : ComponentActivity() {
         val lock = if (mode == TASK) Tasks.lockFor(this, pkg, now) else null
         taskId = lock?.id ?: 0L
         val base = when (mode) {
+            STRICT -> BlockContent(
+                app, "Strict mode is on",
+                "Settings pages that can switch LimitLock off or remove it stay closed until it ends. Everything else works as usual.",
+                primary = "Close", countdownTo = Strict.until(this, now), showBreak = false,
+            )
+            OPENS -> BlockContent(
+                app, "$label is done\nfor today",
+                "You opened it ${rule?.opens ?: 0} times, your limit for a day. It opens again at midnight, in ${fmtDur(Day.untilMidnight(now))}.",
+                primary = "Close",
+            )
+            OPENS_NUDGE -> BlockContent(
+                app, "That's open number ${(rule?.opens ?: 0) + 1}",
+                "Your limit for $label is ${rule?.opens ?: 0} opens a day. Did you mean to open it?",
+                primary = "Close $label", secondary = "Keep using",
+            )
             TASK -> BlockContent(
                 app, "First things first",
                 if (lock != null) "$label opens once this is done. Tick it off here or in LimitLock."
@@ -155,7 +176,7 @@ class BlockActivity : ComponentActivity() {
                 PauseGate.allow(pkg)
                 openApp()
             }
-            NUDGE -> finish()   // "Keep using": the app is still behind this screen
+            NUDGE, OPENS_NUDGE -> finish()   // "Keep using": the app is still behind this screen
             LIMIT -> {
                 if (!extraArmed) {
                     // First tap only starts a 30-second wait; going over should be a choice, not a reflex.
@@ -172,6 +193,8 @@ class BlockActivity : ComponentActivity() {
     }
 
     private fun openApp() {
+        // A website was closed with Back: finishing returns to the browser.
+        if (web) { finish(); return }
         val launch = packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (launch != null) runCatching { startActivity(launch) }
         finish()
@@ -193,17 +216,22 @@ class BlockActivity : ComponentActivity() {
         const val SCHEDULE = "schedule"
         const val PAUSE = "pause"
         const val TASK = "task"
+        const val OPENS = "opens"
+        const val OPENS_NUDGE = "opens_nudge"
+        const val STRICT = "strict"
         /** How long the pause before opening lasts before "Open" can be tapped. */
         const val PAUSE_MS = 10_000L
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_PKG = "pkg"
+        private const val EXTRA_WEB = "web"
         /** Re-opening the blocked app within this time keeps the break timer running instead of restarting it. */
         private const val BREAK_RESET_MS = 10 * 60_000L
 
-        fun intent(ctx: Context, mode: String, pkg: String): Intent =
+        fun intent(ctx: Context, mode: String, pkg: String, web: Boolean = false): Intent =
             Intent(ctx, BlockActivity::class.java)
                 .putExtra(EXTRA_MODE, mode)
                 .putExtra(EXTRA_PKG, pkg)
+                .putExtra(EXTRA_WEB, web)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION)
     }
 }

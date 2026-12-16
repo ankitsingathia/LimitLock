@@ -28,7 +28,10 @@ import com.limitlock.focus.Focus
 import com.limitlock.limits.Rule
 import com.limitlock.limits.RuleStore
 import com.limitlock.settings.Config
+import com.limitlock.tasks.Reminders
+import com.limitlock.review.WeekReview
 import com.limitlock.usage.DayUsage
+import kotlin.concurrent.thread
 
 /**
  * The one place that decides what happens to the app on screen.
@@ -59,6 +62,13 @@ object Enforcer {
     private var fg: String? = null
     private var fgStart = 0L
     private val lastLeft = HashMap<String, Long>()
+    /** The browser showing [fg]'s website, when fg came from a web page rather than the app. */
+    private var fgBrowser: String? = null
+    private var baselineOpens: Map<String, Int> = emptyMap()
+    private val liveOpens = HashMap<String, Int>()
+    private var skipOpenFor: String? = null   // already counted in the baseline
+    private var strictBlockAt = 0L
+    private var minorAt = 0L
 
     // Fallback tracking when Guard is off.
     private var polled: DayUsage? = null
@@ -99,6 +109,12 @@ object Enforcer {
                 Updater.checkIfDue(app, now)
                 UsageHistory.syncIfDue(app, now)
             }
+            if (now - minorAt >= 15_000L) {
+                minorAt = now
+                Guard.instance?.syncEvents(now)
+                runCatching { Reminders.fireDue(app, now) }
+                maybeSendWeekly(now)
+            }
             val screenOn = app.getSystemService(PowerManager::class.java).isInteractive
             if (screenOn && now - widgetAt >= 60_000L) {
                 widgetAt = now
@@ -114,9 +130,14 @@ object Enforcer {
 
     fun startLive(now: Long) {
         dayStart = Day.start(now)
-        baseline = if (DayUsage.hasAccess(app)) DayUsage.range(app, dayStart, now).all(now) else emptyMap()
+        val du = if (DayUsage.hasAccess(app)) DayUsage.range(app, dayStart, now) else null
+        baseline = du?.all(now) ?: emptyMap()
+        baselineOpens = du?.allOpens() ?: emptyMap()
+        skipOpenFor = du?.foreground
         liveTotals.clear()
+        liveOpens.clear()
         fg = null
+        fgBrowser = null
         fgStart = now
         liveReady = true
     }
@@ -132,15 +153,37 @@ object Enforcer {
         return pkg in launchable || pkg in homes || pkg == app.packageName
     }
 
-    /** A different app is on screen now (null = screen turned off). */
-    fun onForeground(pkg: String?, now: Long) {
+    /**
+     * A different app is on screen now (null = screen turned off). [site] is the app whose website
+     * a browser is showing; it counts as that app when LimitLock has something to enforce on it.
+     */
+    fun onForeground(pkg: String?, now: Long, site: String? = null) {
         if (!liveReady) startLive(now)
         rollDay(now)
-        if (pkg == fg) return
+        val shown = if (pkg != null && site != null && wantsSite(site, now)) site else pkg
+        val browser = if (shown != pkg) pkg else null
+        if (shown == fg) { fgBrowser = browser; return }
         closeSession(now)
-        fg = pkg
+        fg = shown
+        fgBrowser = browser
         fgStart = now
+        if (shown != null && shown != skipOpenFor) liveOpens[shown] = (liveOpens[shown] ?: 0) + 1
+        skipOpenFor = null
         step(now)
+    }
+
+    /** A website stands in for its app only when something applies to that app. */
+    private fun wantsSite(site: String, now: Long): Boolean {
+        if (rulesDirty) { rulesDirty = false; rules = RuleStore.all(app) }
+        return rules.containsKey(site) || Schedules.activeFor(app, site, now) != null || Tasks.lockFor(app, site, now) != null
+    }
+
+    private fun liveOpensOf(pkg: String): Int = (baselineOpens[pkg] ?: 0) + (liveOpens[pkg] ?: 0)
+
+    /** Today's opens per app for the UI, when Guard is on. */
+    fun liveOpens(): Map<String, Int> {
+        val keys = baselineOpens.keys + liveOpens.keys
+        return keys.associateWith { liveOpensOf(it) }
     }
 
     private fun liveUsed(pkg: String, now: Long): Long =
@@ -166,6 +209,8 @@ object Enforcer {
         dayStart = d
         baseline = emptyMap()
         liveTotals.clear()
+        baselineOpens = emptyMap()
+        liveOpens.clear()
         if (fgStart < d) fgStart = d
     }
 
@@ -175,7 +220,7 @@ object Enforcer {
         if (!::app.isInitialized) return
         if (rulesDirty) { rulesDirty = false; rules = RuleStore.all(app) }
         val focusLeft = Focus.remaining(app, now)
-        if (rules.isEmpty() && focusLeft <= 0L && !Schedules.anyOn(app)) {
+        if (rules.isEmpty() && focusLeft <= 0L && !Schedules.anyOn(app) && Tasks.open(app, now).none { it.locks.isNotEmpty() }) {
             // Nothing to enforce, but the lock screen card still shows tasks and screen time.
             if (isLive) rollDay(now)
             maybeSendSummary(now) { 0L }
@@ -186,10 +231,12 @@ object Enforcer {
 
         val cur: String?
         val used: (String) -> Long
+        val opens: (String) -> Int
         if (isLive) {
             rollDay(now)
             cur = fg
             used = { liveUsed(it, now) }
+            opens = { liveOpensOf(it) }
         } else {
             if (!DayUsage.hasAccess(app)) { setNote("Needs Usage access: open LimitLock"); return }
             val prev = polled
@@ -197,21 +244,24 @@ object Enforcer {
                      else DayUsage.today(app).also { polled = it; polledAt = now }
             cur = du.foreground
             used = { du.usedMs(it, now) }
+            opens = { du.opensOf(it) }
         }
         maybeSendSummary(now, used)
-        setNote(decide(cur, now, used, focusLeft), now)
+        setNote(decide(cur, now, used, opens, focusLeft), now)
     }
 
-    private fun decide(pkg: String?, now: Long, used: (String) -> Long, focusLeft: Long): String {
+    private fun decide(pkg: String?, now: Long, used: (String) -> Long, opens: (String) -> Int, focusLeft: Long): String {
         val idle = if (focusLeft > 0L) "Focus mode · ${fmtDur(focusLeft)} left"
-                   else if (rules.isEmpty()) "Schedules on"
+                   else if (rules.isEmpty()) (if (Schedules.anyOn(app)) "Schedules on" else "Today list on")
                    else "Watching ${rules.size} app${if (rules.size == 1) "" else "s"}"
         if (pkg == null || pkg == app.packageName || pkg in homes) return idle
-        if (launchable.isNotEmpty() && pkg !in launchable) return idle
-
         val live = isLive && pkg == fg
+        val web = live && fgBrowser != null
+        if (!web && launchable.isNotEmpty() && pkg !in launchable) return idle
+
         val moment = Moment(app, pkg, now, rules[pkg], used,
-            openedAt = if (live) fgStart else null, lastLeftAt = if (live) lastLeft[pkg] else null)
+            openedAt = if (live) fgStart else null, lastLeftAt = if (live) lastLeft[pkg] else null,
+            openCount = opens, web = web)
         for (policy in Policies.all) policy.check(moment, actions)?.let { return it }
         return idle
     }
@@ -240,13 +290,38 @@ object Enforcer {
         lastBlockPkg = pkg
         lastBlockAt = now
 
-        val intent = BlockActivity.intent(app, mode, pkg)
+        // A website is closed with Back, which leaves the page (or the tab) instead of the whole browser.
+        val web = isLive && fgBrowser != null && pkg == fg
+        val intent = BlockActivity.intent(app, mode, pkg, web)
+        val nudge = mode == BlockActivity.NUDGE || mode == BlockActivity.OPENS_NUDGE
         val g = Guard.instance
         if (g != null) {
-            if (mode != BlockActivity.NUDGE) g.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            handler.postDelayed({ open(g, intent) }, if (mode == BlockActivity.NUDGE) 0L else 300L)
+            if (!nudge) g.performGlobalAction(if (web) AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME)
+            handler.postDelayed({ open(g, intent) }, if (nudge) 0L else 300L)
         } else {
             open(app, intent)
+        }
+    }
+
+    /** Strict mode: leave a Settings or uninstall screen that shows LimitLock, then say why. */
+    fun closeGuarded(g: Guard, pkg: String) {
+        val now = System.currentTimeMillis()
+        if (now - strictBlockAt < 1_500L) return
+        strictBlockAt = now
+        g.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        handler.postDelayed({ g.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) }, 150L)
+        handler.postDelayed({ open(g, BlockActivity.intent(app, BlockActivity.STRICT, pkg)) }, 450L)
+    }
+
+    /** Sunday from 7 PM: one notification with how the week went. */
+    private fun maybeSendWeekly(now: Long) {
+        if (!Config.weeklyOn(app) || !WeekReview.isReviewTime(now) || !alerts.once("weekly")) return
+        thread(name = "week-review", isDaemon = true) {
+            runCatching {
+                UsageHistory.sync(app, now)
+                val r = WeekReview.build(app, now)
+                if (r.hasData) Notes.week(app, r.headline(), r.notificationText())
+            }
         }
     }
 

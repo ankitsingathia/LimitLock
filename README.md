@@ -21,6 +21,12 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 - **First things first (optional):** chosen apps stay closed until a task is ticked off, e.g. no Instagram before "Gym".
 - **Lock screen card:** your next task and today's screen time on the lock screen, with Done, Add task and Focus 25m buttons. Works on every phone (it's LimitLock's ongoing notification). Needs the lock screen set to show notification content.
 - **Home screen widget:** today's screen time and unlocks at 2×2; stretch it to 4×2 to also see the three limited apps closest to their limit, with bars that turn amber at 80% and red at the limit. Shows your next task, or the focus countdown while focus is on. Can also go on the lock screen on phones that allow lock screen widgets. Follows light and dark mode.
+- **Open limits:** limit how many times a day an app opens, e.g. Instagram 10 times, for the quick checks that never add up to much time. The app's level decides what happens after the last open: a notification, a reminder on each extra open, or closed until midnight.
+- **Close websites too (optional):** instagram.com in Chrome counts as Instagram. When the app is closed, so is the site (LimitLock presses Back to leave the page), and time on it counts toward the app's limit. Works in Chrome, Samsung Internet, Edge, Brave and Firefox, for Instagram, YouTube, Facebook, X, Reddit, Snapchat, TikTok, Threads, Netflix, Hotstar and a few more.
+- **Strict mode (optional):** for 1 hour, 4 hours or the rest of the day, or during every focus session, Settings pages that show LimitLock (App info, Accessibility, Usage access) and the uninstall dialog close the moment they open. It can't be ended early, only made longer, and never runs past midnight.
+- **Repeating tasks:** gym, medicine or study come back every day, on weekdays, or on days you pick. A missed day stays missed instead of piling up; deleting one stops the series.
+- **Task reminders:** "Call the bank" at 4:00 PM sends a notification at 4:00 PM, with a Done button.
+- **Weekly review:** Sunday at 7 PM, one notification and a page with your daily average against the week before, your lightest and heaviest day, how often you kept your limits, tasks done, the task you kept moving, and the apps that took the most time. Also on the Screen time page any day.
 - **Focus tile:** add "Focus" to the Quick Settings panel to start focus mode from anywhere.
 - **Backup and restore:** limits, schedules, settings and all saved screen time history to a JSON file you keep. Restoring adds to what's on the phone and can't loosen a locked limit.
 - **Night summary** at 9:30 PM, a 7-day chart, average and streak for each app.
@@ -38,20 +44,24 @@ New versions show up in the app (a notification plus a banner on the home screen
 ## Privacy
 
 - Your usage data and history never leave your phone (a small database inside the app). There are no analytics, ads, accounts or servers. Uninstalling LimitLock deletes the history.
-- The Accessibility service only reads **which app is in front**. It never reads what is on screen or what you type ([Guard.kt](app/src/main/java/com/limitlock/engine/Guard.kt), [guard_service.xml](app/src/main/res/xml/guard_service.xml)).
+- The Accessibility service reads **which app is in front**. It never reads what you type ([Guard.kt](app/src/main/java/com/limitlock/engine/Guard.kt), [guard_service.xml](app/src/main/res/xml/guard_service.xml)). Two optional features, both off until you switch them on, read a little more:
+  - *Close websites too* reads the address bar of Chrome, Samsung Internet, Edge, Brave and Firefox (and skips it while you're typing in it). The address is matched against a fixed list of sites and never stored ([Sites.kt](app/src/main/java/com/limitlock/web/Sites.kt)).
+  - *Strict mode* checks whether a Settings or uninstall screen contains the word "LimitLock" ([Strict.kt](app/src/main/java/com/limitlock/strict/Strict.kt)).
 - The only network request is the daily update check: a plain `GET` of this repo's latest release on `api.github.com`. It can be turned off in Settings ([Updater.kt](app/src/main/java/com/limitlock/update/Updater.kt)).
 
 | Permission | Why |
 |---|---|
 | Usage access | Screen time per app, opens, unlocks, and saved daily history |
 | Accessibility | Knowing the instant an app opens, and pressing Home to close it |
-| Notifications | Reminders and the night summary |
+| Notifications | Limit reminders, task reminders, the night summary and the weekly review |
+| Exact alarms | Task reminders ring on the minute (without it they can come a few minutes late) |
 | Ignore battery optimisation, foreground service, run at boot | So Android doesn't pause the timer |
 | Internet, install packages | The update check and one-tap update |
 
 ## Honest limits
 
-- Android doesn't let any normal app stop you from force-stopping or uninstalling LimitLock, or switching off its Accessibility service.
+- Outside strict mode, Android doesn't let any normal app stop you from force-stopping or uninstalling LimitLock, or switching off its Accessibility service. Strict mode makes that much harder, not impossible: safe mode, the Accessibility shortcut, or a computer with adb still get round it.
+- Website blocking depends on each browser's address bar. A browser update can change it until LimitLock catches up, and browsers not on the list aren't covered.
 - Some phone makers kill background apps aggressively. Autostart and unrestricted battery fix most of it.
 
 ## Build

@@ -66,6 +66,7 @@ fun ScreenTimeScreen(
     onDay: (Long) -> Unit,
     onApp: (String) -> Unit,
     onBack: () -> Unit,
+    onWeek: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     val canBack = savedSince == null || selected > savedSince
@@ -102,6 +103,7 @@ fun ScreenTimeScreen(
         }
 
         item { WeekChart(week, selected, today, onDay) }
+        item { WeekCard(onWeek) }
 
         if (day == null) {
             item {

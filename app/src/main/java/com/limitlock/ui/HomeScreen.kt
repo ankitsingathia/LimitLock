@@ -68,6 +68,7 @@ fun HomeScreen(
     onTaskAdd: (String) -> Unit = {},
     onTaskToggle: (Task) -> Unit = {},
     onTaskOpen: (Task) -> Unit = {},
+    opens: Map<String, Int> = emptyMap(),
 ) {
     val p = LocalPalette.current
     val limited = remember(rules, apps) {
@@ -124,7 +125,7 @@ fun HomeScreen(
             itemsIndexed(limited, key = { _, it -> it.first }) { i, (pkg, rule) ->
                 LimitRow(
                     app = apps[pkg], pkg = pkg, rule = rule, used = usage[pkg] ?: 0L,
-                    hasPending = pending.containsKey(pkg), pend = pending[pkg], now = now,
+                    hasPending = pending.containsKey(pkg), pend = pending[pkg], now = now, opened = opens[pkg] ?: 0,
                     shape = groupShape(i, limited.size), last = i == limited.lastIndex,
                 ) { onOpen(pkg) }
             }
@@ -268,13 +269,13 @@ private fun WarningBanner(text: String, onClick: () -> Unit) {
 @Composable
 private fun LimitRow(
     app: AppInfo?, pkg: String, rule: Rule, used: Long,
-    hasPending: Boolean, pend: Rule?, now: Long,
+    hasPending: Boolean, pend: Rule?, now: Long, opened: Int,
     shape: androidx.compose.ui.graphics.Shape, last: Boolean, onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
     val left = rule.limitMs - used
     val frac = used.toFloat() / rule.limitMs
-    val blocked = left <= 0 && rule.level == 3
+    val blocked = rule.level == 3 && (left <= 0 || (rule.opens > 0 && opened > rule.opens))
     val levelColor = p.level(rule.level)
 
     Column(Modifier.fillMaxWidth().clip(shape).background(p.surface).clickable(onClick = onClick)) {
@@ -294,8 +295,9 @@ private fun LimitRow(
                     LevelDot(rule.level)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "${Levels.name(rule.level)} · ${fmtDur(used)} of ${fmtMin(rule.limitMin)}",
-                        style = MaterialTheme.typography.bodySmall, color = p.muted,
+                        "${Levels.name(rule.level)} · ${fmtDur(used)} of ${fmtMin(rule.limitMin)}" +
+                            (if (rule.opens > 0) " · ${opened.coerceAtMost(rule.opens)}/${rule.opens} opens" else ""),
+                        style = MaterialTheme.typography.bodySmall, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

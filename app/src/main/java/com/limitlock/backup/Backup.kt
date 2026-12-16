@@ -43,11 +43,12 @@ object Backup {
 
     fun export(ctx: Context, now: Long = System.currentTimeMillis()): String {
         val rules = JSONObject().apply {
-            RuleStore.all(ctx).forEach { (pkg, r) -> put(pkg, JSONObject().put("m", r.limitMin).put("l", r.level).put("p", r.pause)) }
+            RuleStore.all(ctx).forEach { (pkg, r) -> put(pkg, JSONObject().put("m", r.limitMin).put("l", r.level).put("p", r.pause).put("o", r.opens)) }
         }
         val settings = JSONObject()
             .put("quietOn", Config.quietOn(ctx)).put("quietStart", Config.quietStart(ctx)).put("quietEnd", Config.quietEnd(ctx))
-            .put("summaryOn", Config.summaryOn(ctx))
+            .put("summaryOn", Config.summaryOn(ctx)).put("weeklyOn", Config.weeklyOn(ctx))
+            .put("sitesOn", com.limitlock.web.Sites.on(ctx))
         val db = HistoryDb.get(ctx)
         val days = JSONArray()
         for (d in db.days()) {
@@ -66,7 +67,8 @@ object Backup {
             .put("tasks", JSONArray().apply {
                 Tasks.all(ctx).forEach { t ->
                     put(JSONObject().put("title", t.title).put("day", t.day).put("created", t.created)
-                        .put("doneAt", t.doneAt ?: JSONObject.NULL).put("carried", t.carried).put("locks", JSONArray(t.locks.toList())))
+                        .put("doneAt", t.doneAt ?: JSONObject.NULL).put("carried", t.carried).put("locks", JSONArray(t.locks.toList()))
+                        .put("repeat", t.repeat).put("remindAt", t.remindAt).put("series", t.series))
                 }
             })
             .toString()
@@ -83,9 +85,11 @@ object Backup {
             val current = RuleStore.all(ctx)
             for (pkg in rules.keys()) {
                 val r = rules.getJSONObject(pkg)
-                val rule = Rule(r.getInt("m").coerceIn(5, 12 * 60), r.getInt("l").coerceIn(1, 3), pause = r.optBoolean("p"))
+                val rule = Rule(r.getInt("m").coerceIn(5, 12 * 60), r.getInt("l").coerceIn(1, 3), pause = r.optBoolean("p"),
+                    opens = r.optInt("o").coerceIn(0, 200))
                 val old = current[pkg]
-                if (old != null && old.limitMin == rule.limitMin && old.level == rule.level && old.pause == rule.pause) continue
+                if (old != null && old.limitMin == rule.limitMin && old.level == rule.level && old.pause == rule.pause &&
+                    old.opens == rule.opens) continue
                 when (RuleStore.save(ctx, pkg, rule)) {
                     SaveResult.FROM_TOMORROW -> tomorrow++
                     else -> limits++
@@ -96,6 +100,8 @@ object Backup {
         o.optJSONObject("settings")?.let { s ->
             if (s.has("quietOn")) Config.setQuiet(ctx, s.getBoolean("quietOn"), s.optInt("quietStart", 23 * 60), s.optInt("quietEnd", 6 * 60))
             if (s.has("summaryOn")) Config.setSummary(ctx, s.getBoolean("summaryOn"))
+            if (s.has("weeklyOn")) Config.setWeekly(ctx, s.getBoolean("weeklyOn"))
+            if (s.has("sitesOn")) com.limitlock.web.Sites.setOn(ctx, s.getBoolean("sitesOn"))
         }
 
         val schedules = o.optJSONArray("schedules")?.let { Schedules.addMissing(ctx, Schedules.fromJson(it)) } ?: 0
@@ -126,7 +132,10 @@ object Backup {
                 val t = arr.getJSONObject(i)
                 val locks = t.optJSONArray("locks")?.let { l -> (0 until l.length()).map { l.getString(it) }.toSet() } ?: emptySet()
                 Task(0L, t.getString("title"), t.getLong("day"), t.getLong("created"),
-                    if (t.isNull("doneAt")) null else t.getLong("doneAt"), t.optInt("carried"), locks)
+                    if (t.isNull("doneAt")) null else t.getLong("doneAt"), t.optInt("carried"), locks,
+                    repeat = t.optInt("repeat") and com.limitlock.tasks.Repeat.EVERY_DAY,
+                    remindAt = t.optInt("remindAt", -1).takeIf { it in 0 until 1440 } ?: -1,
+                    series = t.optLong("series"))
             })
         } ?: 0
         return Restored(limits, tomorrow, schedules, days, tasks)

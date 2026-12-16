@@ -58,15 +58,18 @@ fun AppSheetContent(
     now: Long = System.currentTimeMillis(),
     onSave: (Rule) -> Unit,
     onRemove: () -> Unit,
+    opensToday: Int = 0,
 ) {
     val p = LocalPalette.current
     var minutes by remember(app.pkg) { mutableIntStateOf(existing?.limitMin ?: 60) }
     var level by remember(app.pkg) { mutableIntStateOf(existing?.level ?: 2) }
     var pause by remember(app.pkg) { mutableStateOf(existing?.pause ?: false) }
+    var opens by remember(app.pkg) { mutableIntStateOf(existing?.opens ?: 0) }
     val locked = RuleStore.isLocked(existing, now)
-    val draft = Rule(minutes, level, pause = pause)
+    val draft = Rule(minutes, level, pause = pause, opens = opens)
     val waits = existing != null && locked && RuleStore.isLooser(existing, draft)
-    val unchanged = existing != null && existing.limitMin == minutes && existing.level == level && existing.pause == pause
+    val unchanged = existing != null && existing.limitMin == minutes && existing.level == level &&
+        existing.pause == pause && existing.opens == opens
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,6 +115,23 @@ fun AppSheetContent(
             }
         }
 
+        Label("Opens a day", top = 28.dp)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OPEN_CHOICES.forEach { n -> Pill(if (n == 0) "No limit" else "$n", selected = opens == n) { opens = n } }
+        }
+        Text(
+            if (opens == 0) "For quick checks that add up. Opened $opensToday time${if (opensToday == 1) "" else "s"} today."
+            else "Opened $opensToday of $opens today. Past $opens, " + when (level) {
+                1 -> "you get one notification."
+                2 -> "each extra open shows a reminder first."
+                else -> "it stays closed until midnight."
+            },
+            style = MaterialTheme.typography.bodySmall, color = p.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp),
+        )
+
         Spacer(Modifier.height(20.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, p.line, RoundedCornerShape(16.dp))
@@ -144,7 +164,8 @@ fun AppSheetContent(
             waits -> Notice("Block is locked for today. This change will start tomorrow; until then the current limit stays.")
             hasPending -> Notice(
                 if (pend == null) "Waiting for tomorrow: this limit will be removed."
-                else "Waiting for tomorrow: ${fmtMin(pend.limitMin)} · ${Levels.name(pend.level)}."
+                else "Waiting for tomorrow: ${fmtMin(pend.limitMin)} · ${Levels.name(pend.level)}" +
+                    (if (pend.opens > 0) " · ${pend.opens} opens." else ".")
             )
             locked -> Notice("Block is locked for today. You can make it stricter now; anything looser starts tomorrow.")
         }
@@ -173,6 +194,8 @@ fun AppSheetContent(
         }
     }
 }
+
+private val OPEN_CHOICES = listOf(0, 5, 10, 15, 20, 30)
 
 private fun stepUp(m: Int) = (if (m < 60) m + 5 else m + 15).coerceAtMost(MAX_LIMIT)
 private fun stepDown(m: Int) = (if (m <= 60) m - 5 else m - 15).coerceAtLeast(MIN_LIMIT)

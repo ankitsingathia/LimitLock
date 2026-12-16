@@ -35,6 +35,11 @@ class DayUsage internal constructor(val dayStart: Long, private val dayEnd: Long
         return (totals[pkg] ?: 0L) + open
     }
 
+    /** Times [pkg] came to the front today. */
+    fun opensOf(pkg: String): Int = opens[pkg] ?: 0
+
+    fun allOpens(): Map<String, Int> = HashMap(opens)
+
     fun all(now: Long = System.currentTimeMillis()): Map<String, Long> {
         val m = HashMap(totals)
         cur?.let { m[it] = usedMs(it, now) }

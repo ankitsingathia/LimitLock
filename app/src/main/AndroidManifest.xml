@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Task reminders ring on time. Without it they still come, a few minutes late at most. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Lets the app list every app that has a home-screen icon -->
     <queries>
@@ -93,6 +95,10 @@
 
         <receiver
             android:name=".engine.TaskActions"
+            android:exported="false" />
+
+        <receiver
+            android:name=".tasks.ReminderReceiver"
             android:exported="false" />
 
         <receiver

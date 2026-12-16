@@ -29,7 +29,13 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.limitlock.core.fmtClock
 import com.limitlock.core.fmtMin
+import com.limitlock.tasks.Repeat
 import com.limitlock.tasks.Task
 import com.limitlock.tasks.Tasks
 
@@ -88,6 +94,14 @@ private fun TaskRow(t: Task, apps: Map<String, AppInfo>, onToggle: () -> Unit, o
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             val locked = t.locks.mapNotNull { apps[it]?.label }
+            val when_ = listOfNotNull(
+                if (t.repeats) Repeat.label(t.repeat) else null,
+                if (t.remindAt >= 0) fmtClock(t.remindAt) else null,
+            ).joinToString(" · ")
+            if (!t.done && when_.isNotEmpty()) Text(
+                when_, style = MaterialTheme.typography.bodySmall, color = p.muted, maxLines = 1,
+                modifier = Modifier.padding(top = 3.dp),
+            )
             if (!t.done && (locked.isNotEmpty() || t.carried > 0)) Row(
                 Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -161,7 +175,7 @@ fun TaskSheetContent(
     task: Task,
     apps: List<AppInfo>?,
     focusOn: Boolean,
-    onSave: (title: String, locks: Set<String>) -> Unit,
+    onSave: (title: String, locks: Set<String>, repeat: Int, remindAt: Int) -> Unit,
     onFocus: (minutes: Int) -> Unit,
     onToggleDone: () -> Unit,
     onDelete: () -> Unit,
@@ -169,7 +183,9 @@ fun TaskSheetContent(
     val p = LocalPalette.current
     var title by remember(task.id) { mutableStateOf(task.title) }
     var locks by remember(task.id) { mutableStateOf(task.locks) }
-    val changed = title.trim() != task.title || locks != task.locks
+    var repeat by remember(task.id) { mutableIntStateOf(task.repeat) }
+    var remindAt by remember(task.id) { mutableIntStateOf(task.remindAt) }
+    val changed = title.trim() != task.title || locks != task.locks || repeat != task.repeat || remindAt != task.remindAt
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
         Label(if (task.done) "Done today" else if (task.carried > 0) "Carried ${task.carried} day${if (task.carried == 1) "" else "s"}" else "Today", top = 0.dp)
@@ -180,6 +196,12 @@ fun TaskSheetContent(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         )
+
+        Label("Repeat", top = 24.dp)
+        RepeatPicker(repeat) { repeat = it }
+
+        Label("Remind me", top = 24.dp)
+        ReminderPicker(remindAt) { remindAt = it }
 
         if (!task.done) {
             Label("Focus on this", top = 24.dp)
@@ -202,7 +224,7 @@ fun TaskSheetContent(
 
         Spacer(Modifier.height(20.dp))
         Button(
-            onClick = { onSave(title, locks) },
+            onClick = { onSave(title, locks, repeat, remindAt) },
             enabled = changed && title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(16.dp),
@@ -216,8 +238,63 @@ fun TaskSheetContent(
                 Text(if (task.done) "Not done yet" else "Mark as done", style = MaterialTheme.typography.labelLarge, color = p.accent)
             }
             TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
-                Text("Delete", style = MaterialTheme.typography.labelLarge, color = p.block)
+                Text(if (task.repeats) "Delete, stop repeating" else "Delete", style = MaterialTheme.typography.labelLarge, color = p.block)
             }
         }
     }
 }
+
+/** Off, every day, weekdays, or any days picked one by one. */
+@Composable
+private fun RepeatPicker(mask: Int, onChange: (Int) -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Off", selected = mask == 0) { onChange(0) }
+        Pill("Every day", selected = mask == Repeat.EVERY_DAY) { onChange(Repeat.EVERY_DAY) }
+        Pill("Weekdays", selected = mask == Repeat.WEEKDAYS) { onChange(Repeat.WEEKDAYS) }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (d in 1..7) {
+            val on = Repeat.has(mask, d)
+            Box(
+                Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                    .background(if (on) p.ink else p.surface)
+                    .border(1.dp, if (on) p.ink else p.line, CircleShape)
+                    .clickable { onChange(mask xor (1 shl (d - 1))) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(Repeat.NAMES[d - 1].take(1), style = MaterialTheme.typography.labelLarge, color = if (on) p.bg else p.ink)
+            }
+        }
+    }
+    Text(
+        if (mask == 0) "Unfinished, it moves to tomorrow."
+        else "A fresh copy appears " + when (mask) {
+            Repeat.EVERY_DAY -> "every day"
+            Repeat.WEEKDAYS -> "every weekday"
+            else -> "on " + (1..7).filter { Repeat.has(mask, it) }.joinToString(", ") { Repeat.NAMES[it - 1] }
+        } + ". A missed day stays missed instead of piling up.",
+        style = MaterialTheme.typography.bodySmall, color = p.muted, modifier = Modifier.padding(top = 10.dp, start = 4.dp),
+    )
+}
+
+/** Off, or a time of day in 15-minute steps. */
+@Composable
+private fun ReminderPicker(minute: Int, onChange: (Int) -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Pill("Off", selected = minute < 0) { onChange(-1) }
+        Spacer(Modifier.width(8.dp))
+        Pill("At a time", selected = minute >= 0) { if (minute < 0) onChange(nextHour()) }
+    }
+    if (minute >= 0) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundStep("−", enabled = true) { onChange((minute - 15 + 1440) % 1440) }
+        Text(
+            fmtClock(minute), style = Numbers.copy(fontSize = 26.sp), color = p.ink,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+        )
+        RoundStep("+", enabled = true) { onChange((minute + 15) % 1440) }
+    }
+}
+
+private fun nextHour(): Int = ((com.limitlock.settings.Config.minuteOfDay() / 60 + 1) % 24) * 60

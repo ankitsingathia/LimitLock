@@ -57,7 +57,7 @@ object PausePolicy : Policy {
     override fun check(m: Moment, act: Actions): String? {
         val rule = m.rule ?: return null
         val opened = m.openedAt ?: return null
-        if (!rule.pause || m.now - opened > 3_000L) return null
+        if (!rule.pause || m.web || m.now - opened > 3_000L) return null
         if (rule.level == 3 && m.used >= rule.limitMs && ExtraTime.left(m.ctx, m.pkg, m.now) == 0L) return null  // the limit screen comes instead
         if (m.lastLeftAt != null && opened - m.lastLeftAt < QUICK_RETURN_MS) return null
         if (PauseGate.passed(m.pkg, m.now)) return null
@@ -72,6 +72,38 @@ object PauseGate {
     private val passedAt = HashMap<String, Long>()
     @Synchronized fun allow(pkg: String, now: Long = System.currentTimeMillis()) { passedAt[pkg] = now }
     @Synchronized fun passed(pkg: String, now: Long): Boolean = passedAt[pkg]?.let { now - it < VALID_MS } ?: false
+}
+
+/**
+ * Open limits: how many times a day an app may be opened, for the quick checks that never add up
+ * to much time. The app's level decides what happens past the last open:
+ * 1 Watch: one notification. 2 Remind: a reminder screen on each extra open. 3 Block: closed until midnight.
+ * Returns null unless it closes the app, so the time limit is still checked after it.
+ */
+object OpenLimitPolicy : Policy {
+    override fun check(m: Moment, act: Actions): String? {
+        val rule = m.rule ?: return null
+        if (rule.opens <= 0) return null
+        val n = act.name(m.pkg)
+        val count = m.opens
+        when {
+            count > rule.opens -> when (rule.level) {
+                1 -> act.notifyOnce(m.pkg, "opens", "$n: opened $count times today", "Your limit is ${rule.opens} opens a day.")
+                2 -> if (act.notifyOnce(m.pkg, "opens$count", "$n: open number $count today",
+                        "Your limit is ${rule.opens} a day. Good moment to put it down."))
+                    act.block(m.pkg, BlockActivity.OPENS_NUDGE)
+                else -> {
+                    act.block(m.pkg, BlockActivity.OPENS)
+                    act.notifyOnce(m.pkg, "opensBlocked", "$n is closed for today",
+                        "You opened it ${rule.opens} times. It opens again at midnight.")
+                    return "$n: all ${rule.opens} opens used"
+                }
+            }
+            count == rule.opens && rule.level > 1 -> act.notifyOnce(m.pkg, "lastOpen", "Last open of $n today",
+                if (rule.level == 3) "Next time it stays closed until midnight." else "That's ${rule.opens} of ${rule.opens}.", toast = true)
+        }
+        return null
+    }
 }
 
 /**

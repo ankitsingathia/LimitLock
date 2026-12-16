@@ -6,11 +6,17 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.limitlock.core.Day
+import java.util.Calendar
 
 /**
  * One thing to get done. [day] is the day it is planned for (local midnight, like Day.start()).
  * An unfinished task moves to the next day on its own, and [carried] counts how many days it has moved.
  * [locks] are apps that stay closed until it is done ("first things first").
+ *
+ * A repeating task ([repeat] = days of the week, bit 0 = Monday) is a series: each day it is due, a fresh
+ * copy appears on the list. Missed copies stay on their own day instead of piling up. [series] ties the
+ * copies together (the creation time of the first one), and the newest copy holds the settings.
+ * [remindAt] is a minute of the day for a reminder, or -1.
  */
 data class Task(
     val id: Long,
@@ -20,8 +26,33 @@ data class Task(
     val doneAt: Long? = null,
     val carried: Int = 0,
     val locks: Set<String> = emptySet(),
+    val repeat: Int = 0,
+    val remindAt: Int = -1,
+    val series: Long = 0L,
 ) {
     val done: Boolean get() = doneAt != null
+    val repeats: Boolean get() = repeat != 0
+}
+
+/** Days of the week as a bit mask, Monday = bit 0. */
+object Repeat {
+    const val EVERY_DAY = 0b1111111
+    const val WEEKDAYS = 0b0011111
+
+    /** Monday = 1 ... Sunday = 7. */
+    fun isoDay(t: Long): Int = (Calendar.getInstance().apply { timeInMillis = t }.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1
+
+    fun has(mask: Int, isoDay: Int) = mask and (1 shl (isoDay - 1)) != 0
+
+    fun label(mask: Int): String = when (mask) {
+        0 -> "Doesn't repeat"
+        EVERY_DAY -> "Every day"
+        WEEKDAYS -> "Weekdays"
+        0b1100000 -> "Weekends"
+        else -> (1..7).filter { has(mask, it) }.joinToString(", ") { NAMES[it - 1] }
+    }
+
+    val NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 }
 
 /**
@@ -40,17 +71,24 @@ object Tasks {
         data object Blank : AddResult
     }
 
-    private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "tasks.db", null, 1) {
+    private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "tasks.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE task (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day INTEGER NOT NULL, " +
                     "created INTEGER NOT NULL, done_at INTEGER, carried INTEGER NOT NULL DEFAULT 0, locks TEXT NOT NULL DEFAULT '')"
             )
             db.execSQL("CREATE INDEX task_day ON task(day)")
+            onUpgrade(db, 1, 2)
         }
 
         /** Add columns or tables here step by step from [old]; never drop saved tasks. */
-        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+            if (old < 2) {
+                db.execSQL("ALTER TABLE task ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE task ADD COLUMN remind INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE task ADD COLUMN series INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 
     @Volatile private var db: Db? = null
@@ -69,19 +107,24 @@ object Tasks {
         id = c.getLong(0), title = c.getString(1), day = c.getLong(2), created = c.getLong(3),
         doneAt = if (c.isNull(4)) null else c.getLong(4), carried = c.getInt(5),
         locks = c.getString(6).split(',').filter { it.isNotBlank() }.toSet(),
+        repeat = c.getInt(7), remindAt = c.getInt(8), series = c.getLong(9),
     )
 
-    private const val COLS = "id, title, day, created, done_at, carried, locks"
+    private const val COLS = "id, title, day, created, done_at, carried, locks, repeat, remind, series"
 
     private fun query(ctx: Context, where: String, args: Array<String>, order: String): List<Task> =
         db(ctx).rawQuery("SELECT $COLS FROM task WHERE $where ORDER BY $order", args).use { c ->
             buildList { while (c.moveToNext()) add(read(c)) }
         }
 
-    /** Moves unfinished tasks from earlier days to [today], counting the days they moved. */
+    /**
+     * Moves unfinished one-off tasks from earlier days to [today], counting the days they moved,
+     * and puts today's copy of each repeating task on the list.
+     */
     @Synchronized
-    private fun rollOver(ctx: Context, today: Long) {
-        val late = query(ctx, "done_at IS NULL AND day < ?", arrayOf(today.toString()), "id")
+    private fun rollOver(ctx: Context, today: Long, now: Long) {
+        addRepeats(ctx, today, now)
+        val late = query(ctx, "done_at IS NULL AND day < ? AND series = 0", arrayOf(today.toString()), "id")
         if (late.isEmpty()) return
         val d = db(ctx)
         d.beginTransaction()
@@ -96,10 +139,33 @@ object Tasks {
         changed()
     }
 
+    /** The newest copy of every repeating series still set to repeat. */
+    private fun seriesHeads(ctx: Context): List<Task> =
+        query(ctx, "id IN (SELECT MAX(id) FROM task WHERE series != 0 GROUP BY series) AND repeat != 0", emptyArray(), "id")
+
+    private fun addRepeats(ctx: Context, today: Long, now: Long) {
+        val due = seriesHeads(ctx).filter { it.day < today && Repeat.has(it.repeat, Repeat.isoDay(today)) }
+        if (due.isEmpty()) return
+        val d = db(ctx)
+        d.beginTransaction()
+        try {
+            for (t in due) d.insert("task", null, values(t.copy(day = today, created = now, doneAt = null, carried = 0)))
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
+        changed()
+    }
+
+    private fun values(t: Task) = ContentValues().apply {
+        put("title", t.title.take(MAX_TITLE)); put("day", t.day); put("created", t.created)
+        if (t.doneAt != null) put("done_at", t.doneAt) else putNull("done_at")
+        put("carried", t.carried); put("locks", t.locks.joinToString(","))
+        put("repeat", t.repeat); put("remind", t.remindAt); put("series", t.series)
+    }
+
     /** Today's list: unfinished first (oldest first), then what's done today. */
     fun today(ctx: Context, now: Long = System.currentTimeMillis()): List<Task> {
         val today = Day.start(now)
-        rollOver(ctx, today)
+        rollOver(ctx, today, now)
         return query(ctx, "day = ?", arrayOf(today.toString()), "done_at IS NOT NULL, done_at, id")
     }
 
@@ -143,18 +209,47 @@ object Tasks {
         changed()
     }
 
-    fun update(ctx: Context, id: Long, title: String, locks: Set<String>) {
+    /**
+     * Saves a task's settings. Turning repeat on starts a series from this task; the new settings
+     * apply to the copies made from now on.
+     */
+    fun update(ctx: Context, id: Long, title: String, locks: Set<String>, repeat: Int? = null, remindAt: Int? = null) {
         val clean = title.trim().replace(Regex("\\s+"), " ").take(MAX_TITLE)
         if (clean.isEmpty()) return
-        db(ctx).update("task", ContentValues().apply { put("title", clean); put("locks", locks.joinToString(",")) },
-            "id = ?", arrayOf(id.toString()))
+        val old = get(ctx, id) ?: return
+        val v = ContentValues().apply {
+            put("title", clean); put("locks", locks.joinToString(","))
+            if (repeat != null) {
+                put("repeat", repeat and Repeat.EVERY_DAY)
+                if (repeat != 0 && old.series == 0L) put("series", old.created)
+                if (repeat == 0 && old.series != 0L) {
+                    // Stop the series, and let this copy carry over like any other task.
+                    stopSeries(ctx, old.series)
+                    put("series", 0L)
+                }
+            }
+            if (remindAt != null) put("remind", if (remindAt in 0 until 1440) remindAt else -1)
+        }
+        db(ctx).update("task", v, "id = ?", arrayOf(id.toString()))
         changed()
     }
 
+    /** Deletes a task. Deleting a repeating task also stops the series. */
     fun remove(ctx: Context, id: Long) {
+        val t = get(ctx, id)
+        if (t != null && t.series != 0L) stopSeries(ctx, t.series)
         db(ctx).delete("task", "id = ?", arrayOf(id.toString()))
         changed()
     }
+
+    /** No more copies of [series]. Earlier copies stay where they are, done or missed. */
+    private fun stopSeries(ctx: Context, series: Long) {
+        db(ctx).update("task", ContentValues().apply { put("repeat", 0) }, "series = ?", arrayOf(series.toString()))
+    }
+
+    /** Tasks planned for any day in [from, to] (day starts), for the weekly review. */
+    fun between(ctx: Context, from: Long, to: Long): List<Task> =
+        query(ctx, "day BETWEEN ? AND ?", arrayOf(from.toString(), to.toString()), "day, id")
 
     fun get(ctx: Context, id: Long): Task? = query(ctx, "id = ?", arrayOf(id.toString()), "id").firstOrNull()
 
@@ -175,15 +270,12 @@ object Tasks {
     /** Adds tasks from a backup that aren't here yet (same title and creation time). Returns how many. */
     fun addMissing(ctx: Context, incoming: List<Task>): Int {
         val have = all(ctx).map { it.created to it.title }.toHashSet()
-        val fresh = incoming.filter { (it.created to it.title) !in have }
+        // Oldest first, so the newest copy of a series ends up with the highest id and holds its settings.
+        val fresh = incoming.filter { (it.created to it.title) !in have }.sortedBy { it.created }
         val d = db(ctx)
         d.beginTransaction()
         try {
-            for (t in fresh) d.insert("task", null, ContentValues().apply {
-                put("title", t.title.take(MAX_TITLE)); put("day", t.day); put("created", t.created)
-                if (t.doneAt != null) put("done_at", t.doneAt) else putNull("done_at")
-                put("carried", t.carried); put("locks", t.locks.joinToString(","))
-            })
+            for (t in fresh) d.insert("task", null, values(t))
             d.setTransactionSuccessful()
         } finally { d.endTransaction() }
         if (fresh.isNotEmpty()) changed()

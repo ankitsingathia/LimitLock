@@ -3,6 +3,7 @@ package com.limitlock.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,14 @@ data class SettingsState(
     val updateStatus: String = "",
     val updatesAvailable: Boolean = true,
     val schedules: List<ScheduleItem> = emptyList(),
+    val guardOn: Boolean = true,
+    val sitesOn: Boolean = false,
+    /** When strict mode ends, or 0 when it is off. */
+    val strictUntil: Long = 0L,
+    val strictWithFocus: Boolean = false,
+    /** The "during focus" switch is what keeps strict mode on right now, so it can't be turned off. */
+    val strictFocusLocked: Boolean = false,
+    val weeklyOn: Boolean = true,
 )
 
 /** One schedule as the Settings list shows it. [active] = running right now, so it can't be changed. */
@@ -58,6 +67,10 @@ fun SettingsScreen(
     onToggleSchedule: (String, Boolean) -> Unit = { _, _ -> },
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
+    onSites: (Boolean) -> Unit = {},
+    onStrict: (choice: Int) -> Unit = {},
+    onStrictFocus: (Boolean) -> Unit = {},
+    onWeekly: (Boolean) -> Unit = {},
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.bg).systemBarsPadding().verticalScroll(rememberScrollState())) {
@@ -105,9 +118,62 @@ fun SettingsScreen(
                 )
             }
 
+            SectionHeader("Websites")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                ToggleRow(
+                    "Close websites too",
+                    "instagram.com counts as Instagram: when the app is closed, so is the site, and time there counts toward its limit. " +
+                        "Works in ${com.limitlock.web.Sites.BROWSER_NAMES.joinToString(", ")}. LimitLock reads only their address bar.",
+                    s.sitesOn, enabled = s.guardOn, onChange = onSites,
+                )
+            }
+            if (!s.guardOn) SmallNote("Needs Accessibility switched on for LimitLock.")
+
+            SectionHeader("Strict mode")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                val on = s.strictUntil > 0L
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (on) {
+                            Icon(Icons.Filled.Lock, null, tint = p.ink, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            if (on) "On until ${clockOf(s.strictUntil)}" else "Off",
+                            style = MaterialTheme.typography.titleSmall, color = p.ink,
+                        )
+                    }
+                    Text(
+                        "Settings pages that can switch LimitLock off or remove it close the moment they open. " +
+                            "It can't be ended early, only made longer, and never runs past midnight.",
+                        style = MaterialTheme.typography.bodySmall, color = p.muted,
+                    )
+                    Text(
+                        if (on) "Make it longer" else "Turn on for",
+                        style = MaterialTheme.typography.labelMedium, color = p.muted, modifier = Modifier.padding(top = 14.dp),
+                    )
+                    Row(
+                        Modifier.padding(top = 8.dp).fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("1 hour", "4 hours", "Rest of today").forEachIndexed { i, label ->
+                            Pill(label, selected = false) { if (s.guardOn) onStrict(i) }
+                        }
+                    }
+                }
+                Hairline(16.dp)
+                ToggleRow(
+                    "Also during Focus", "Every focus session turns strict mode on until it ends.",
+                    s.strictWithFocus, enabled = s.guardOn && !s.strictFocusLocked, onChange = onStrictFocus,
+                )
+            }
+            if (!s.guardOn) SmallNote("Needs Accessibility switched on for LimitLock.")
+
             SectionHeader("Notifications")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
                 ToggleRow("Night summary", "At 9:30 PM, how each limited app went today.", s.summaryOn, true, onSummary)
+                Hairline(16.dp)
+                ToggleRow("Weekly review", "Sunday at 7 PM, your week against the one before.", s.weeklyOn, true, onWeekly)
             }
 
             if (s.updatesAvailable) {
@@ -155,6 +221,18 @@ fun SettingsScreen(
         }
     }
 }
+
+@Composable
+private fun SmallNote(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.bodySmall, color = LocalPalette.current.muted,
+        modifier = Modifier.padding(top = 10.dp, start = 4.dp),
+    )
+}
+
+private fun clockOf(t: Long): String = fmtClock(
+    java.util.Calendar.getInstance().apply { timeInMillis = t }.let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+).let { if (it == "12:00 AM") "midnight" else it }
 
 @Composable
 internal fun ToggleRow(title: String, body: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {

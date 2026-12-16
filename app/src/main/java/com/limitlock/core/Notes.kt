@@ -18,6 +18,7 @@ object Notes {
     const val CARD = "today"
     const val ALERTS = "alerts"
     private const val UPDATES = "updates"
+    const val REMINDERS = "reminders"
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -33,6 +34,59 @@ object Notes {
             NotificationChannel(ALERTS, "Time reminders", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(
             NotificationChannel(UPDATES, "App updates", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(
+            NotificationChannel(REMINDERS, "Task reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A task you asked to be reminded about, at the time you chose"
+            })
+    }
+
+    /** Opens LimitLock on a given page ("week" for the weekly review). */
+    fun openPage(ctx: Context, page: String) = PendingIntent.getActivity(
+        ctx, page.hashCode(),
+        Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.EXTRA_OPEN, page),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    @SuppressLint("MissingPermission")
+    fun week(ctx: Context, title: String, text: String) {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return
+        val n = NotificationCompat.Builder(ctx, ALERTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setColor(0xFF1D6A51.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(openPage(ctx, MainActivity.OPEN_WEEK))
+            .build()
+        try { nm.notify(WEEK_ID, n) } catch (_: SecurityException) {}
+    }
+
+    /** A task reminder, with a Done button that ticks it off without opening the app. */
+    @SuppressLint("MissingPermission")
+    fun reminder(ctx: Context, id: Long, title: String, text: String) {
+        channels(ctx)
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return
+        val notifId = REMINDER_BASE + (id % 100_000).toInt()
+        val done = PendingIntent.getBroadcast(
+            ctx, notifId,
+            Intent(ctx, com.limitlock.engine.TaskActions::class.java).setAction(com.limitlock.engine.TaskActions.DONE)
+                .putExtra(com.limitlock.engine.TaskActions.EXTRA_ID, id)
+                .putExtra(com.limitlock.engine.TaskActions.EXTRA_CANCEL, notifId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setColor(0xFF1D6A51.toInt())
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .addAction(0, "Done", done)
+            .build()
+        try { nm.notify(notifId, n) } catch (_: SecurityException) {}
     }
 
     fun openApp(ctx: Context) = PendingIntent.getActivity(
@@ -76,4 +130,6 @@ object Notes {
     }
 
     private const val UPDATE_ID = 2
+    private const val WEEK_ID = 3
+    private const val REMINDER_BASE = 1_000
 }

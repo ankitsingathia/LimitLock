@@ -26,6 +26,7 @@ class TaskActions : BroadcastReceiver() {
         intent.getIntExtra(EXTRA_CANCEL, 0).takeIf { it != 0 }?.let { NotificationManagerCompat.from(ctx).cancel(it) }
         // Re-posting the card also clears the "sending…" spinner after typing a task.
         LockCard.refresh(ctx)
+        runCatching { com.limitlock.tasks.Reminders.schedule(ctx) }
     }
 
     companion object {

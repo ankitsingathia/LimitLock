@@ -18,7 +18,7 @@ interface Policy {
 
 object Policies {
     /** Order matters: stricter, time-boxed modes come first. */
-    val all: List<Policy> = listOf(FocusPolicy, QuietHoursPolicy, SchedulePolicy, TaskLockPolicy, PausePolicy, DailyLimitPolicy)
+    val all: List<Policy> = listOf(FocusPolicy, QuietHoursPolicy, SchedulePolicy, TaskLockPolicy, PausePolicy, OpenLimitPolicy, DailyLimitPolicy)
 }
 
 /** The app on screen right now, as a policy sees it. */
@@ -33,9 +33,16 @@ class Moment(
     val openedAt: Long? = null,
     /** When this app was last left for another app or the screen went off, or null. */
     val lastLeftAt: Long? = null,
+    /** How many times each app was opened today. */
+    private val openCount: (String) -> Int = { 0 },
+    /** True when this is the app's website in a browser rather than the app itself. */
+    val web: Boolean = false,
 ) {
     /** Time spent in this app today, in ms. Computed only if a policy asks for it. */
     val used: Long by lazy { usage(pkg) }
+
+    /** Times this app was opened today, counting this time. */
+    val opens: Int by lazy { openCount(pkg) }
 }
 
 /** What a policy may do. Provided by the engine. */
