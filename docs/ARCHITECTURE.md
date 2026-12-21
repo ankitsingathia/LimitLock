@@ -9,6 +9,7 @@ One Android module (`app`), Kotlin + Jetpack Compose, no server. Code is grouped
 | `settings` | App-wide settings such as quiet hours, the night summary and the weekly review (`Config`) |
 | `web` | "Close websites too": which browsers are read, and which site belongs to which app (`Sites`). `Guard` reads the address bar and hands the site's app to `Enforcer` as if the app itself were open |
 | `strict` | Strict mode (`Strict`): time-boxed, only extendable, capped at midnight. `Guard` closes guarded Settings screens that show LimitLock |
+| `protect` | Staying alive and in place (`Protection`): restart after swipe-away (`WatchService.onTaskRemoved`) and a 15-minute `KeepAlive` alarm, hiding from recent apps, the "switched off" check and `ProtectionOffPolicy`, and the policy-free device admin (`Admin`) that blocks uninstalling |
 | `review` | The weekly review (`WeekReview`): pure `compute` from seven days of `DayStats` plus tasks, and `build` that reads history |
 | `usage` | Reading Android's usage records (`DayUsage`) into per-day stats (`DayStats`: time and opens per app, unlocks, first use, hourly) |
 | `history` | Saved daily screen time (`HistoryDb`, SQLite) and copying each day out of Android before it forgets it (`UsageHistory`) |
@@ -33,7 +34,7 @@ Android ──"Instagram came to the front"──▶ Guard (Accessibility)
                                              │
                      asks each Policy in order, first answer wins
                                              │
- Focus ─▶ QuietHours ─▶ Schedule ─▶ TaskLock ─▶ Pause ─▶ OpenLimit ─▶ DailyLimit   (each ...Policy)
+ ProtectionOff ─▶ Focus ─▶ QuietHours ─▶ Schedule ─▶ TaskLock ─▶ Pause ─▶ OpenLimit ─▶ DailyLimit   (each ...Policy)
                                              │
                                Actions: block / notifyOnce
                                              │

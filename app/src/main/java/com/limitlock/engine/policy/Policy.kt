@@ -18,7 +18,7 @@ interface Policy {
 
 object Policies {
     /** Order matters: stricter, time-boxed modes come first. */
-    val all: List<Policy> = listOf(FocusPolicy, QuietHoursPolicy, SchedulePolicy, TaskLockPolicy, PausePolicy, OpenLimitPolicy, DailyLimitPolicy)
+    val all: List<Policy> = listOf(ProtectionOffPolicy, FocusPolicy, QuietHoursPolicy, SchedulePolicy, TaskLockPolicy, PausePolicy, OpenLimitPolicy, DailyLimitPolicy)
 }
 
 /** The app on screen right now, as a policy sees it. */

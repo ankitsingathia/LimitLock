@@ -29,6 +29,8 @@ import com.limitlock.limits.Rule
 import com.limitlock.limits.RuleStore
 import com.limitlock.settings.Config
 import com.limitlock.tasks.Reminders
+import com.limitlock.protect.Protection
+import com.limitlock.strict.Strict
 import com.limitlock.review.WeekReview
 import com.limitlock.usage.DayUsage
 import kotlin.concurrent.thread
@@ -112,6 +114,7 @@ object Enforcer {
             if (now - minorAt >= 15_000L) {
                 minorAt = now
                 Guard.instance?.syncEvents(now)
+                checkProtection(now)
                 runCatching { Reminders.fireDue(app, now) }
                 maybeSendWeekly(now)
             }
@@ -301,6 +304,18 @@ object Enforcer {
         } else {
             open(app, intent)
         }
+    }
+
+    private var protectionShown = false
+
+    /** Accessibility switched off while there is something to enforce: say so, and keep saying it. */
+    private fun checkProtection(now: Long) {
+        val needed = rules.isNotEmpty() || Focus.active(app, now) || Schedules.anyOn(app) || Strict.active(app, now)
+        val off = needed && !Guard.isEnabled(app)
+        Protection.guardOff = off
+        if (off == protectionShown) return
+        protectionShown = off
+        if (off) Notes.protectionOff(app, Protection.lockWhenOff(app)) else Notes.clearProtectionOff(app)
     }
 
     /** Strict mode: leave a Settings or uninstall screen that shows LimitLock, then say why. */

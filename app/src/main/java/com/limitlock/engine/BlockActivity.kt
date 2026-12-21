@@ -84,6 +84,11 @@ class BlockActivity : ComponentActivity() {
                 "Settings pages that can switch LimitLock off or remove it stay closed until it ends. Everything else works as usual.",
                 primary = "Close", countdownTo = Strict.until(this, now), showBreak = false,
             )
+            PROTECTION -> BlockContent(
+                app, "LimitLock is\nswitched off",
+                "While Accessibility is off for LimitLock, every app with a limit stays closed. Switch it back on to use $label within its limit.",
+                primary = "Close", secondary = "Turn back on", showBreak = false,
+            )
             OPENS -> BlockContent(
                 app, "$label is done\nfor today",
                 "You opened it ${rule?.opens ?: 0} times, your limit for a day. It opens again at midnight, in ${fmtDur(Day.untilMidnight(now))}.",
@@ -176,6 +181,10 @@ class BlockActivity : ComponentActivity() {
                 PauseGate.allow(pkg)
                 openApp()
             }
+            PROTECTION -> {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                finish()
+            }
             NUDGE, OPENS_NUDGE -> finish()   // "Keep using": the app is still behind this screen
             LIMIT -> {
                 if (!extraArmed) {
@@ -219,6 +228,7 @@ class BlockActivity : ComponentActivity() {
         const val OPENS = "opens"
         const val OPENS_NUDGE = "opens_nudge"
         const val STRICT = "strict"
+        const val PROTECTION = "protection"
         /** How long the pause before opening lasts before "Open" can be tapped. */
         const val PAUSE_MS = 10_000L
         private const val EXTRA_MODE = "mode"

@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Lets the block screen appear when Accessibility is off and "lock if switched off" is on -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Task reminders ring on time. Without it they still come, a few minutes late at most. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
@@ -100,6 +102,24 @@
         <receiver
             android:name=".tasks.ReminderReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".protect.KeepAlive"
+            android:exported="false" />
+
+        <receiver
+            android:name=".protect.Admin"
+            android:exported="true"
+            android:label="LimitLock"
+            android:description="@string/admin_description"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".widget.LimitWidget"

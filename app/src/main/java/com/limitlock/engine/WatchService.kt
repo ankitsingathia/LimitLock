@@ -31,6 +31,13 @@ class WatchService : Service() {
         else startForeground(Notes.SERVICE_ID, n)
         running = true
         Enforcer.ensureTicking()
+        com.limitlock.protect.Protection.scheduleChecks(this)
+    }
+
+    /** Swiped away from recent apps: some phones kill the whole app with it, so come back in a few seconds. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        com.limitlock.protect.Protection.scheduleRestart(this)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

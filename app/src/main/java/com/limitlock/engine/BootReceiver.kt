@@ -10,6 +10,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             WatchService.startIfNeeded(context)
             runCatching { com.limitlock.tasks.Reminders.schedule(context.applicationContext) }
+            com.limitlock.protect.Protection.scheduleChecks(context.applicationContext)
         }
     }
 }

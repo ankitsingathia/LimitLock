@@ -24,6 +24,11 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 - **Open limits:** limit how many times a day an app opens, e.g. Instagram 10 times, for the quick checks that never add up to much time. The app's level decides what happens after the last open: a notification, a reminder on each extra open, or closed until midnight.
 - **Close websites too (optional):** instagram.com in Chrome counts as Instagram. When the app is closed, so is the site (LimitLock presses Back to leave the page), and time on it counts toward the app's limit. Works in Chrome, Samsung Internet, Edge, Brave and Firefox, for Instagram, YouTube, Facebook, X, Reddit, Snapchat, TikTok, Threads, Netflix, Hotstar and a few more.
 - **Strict mode (optional):** for 1 hour, 4 hours or the rest of the day, or during every focus session, Settings pages that show LimitLock (App info, Accessibility, Usage access) and the uninstall dialog close the moment they open. It can't be ended early, only made longer, and never runs past midnight.
+- **Protection** (Settings):
+  - *Comes back by itself:* swiped away from recent apps or killed by a battery saver, LimitLock starts again within seconds, and checks every 15 minutes.
+  - *Hide from recent apps* (on by default, always on during strict mode), so there's nothing to swipe.
+  - *Block uninstalling:* as a device admin with no other powers, LimitLock can't be uninstalled until you remove it under Device admin apps, and strict mode closes that page.
+  - *Switched-off alert:* if Accessibility is turned off while you have limits, a notification stays until it's back on. Optionally, *Lock up if switched off* keeps every limited app closed until then (needs "Display over other apps").
 - **Repeating tasks:** gym, medicine or study come back every day, on weekdays, or on days you pick. A missed day stays missed instead of piling up; deleting one stops the series.
 - **Task reminders:** "Call the bank" at 4:00 PM sends a notification at 4:00 PM, with a Done button.
 - **Weekly review:** Sunday at 7 PM, one notification and a page with your daily average against the week before, your lightest and heaviest day, how often you kept your limits, tasks done, the task you kept moving, and the apps that took the most time. Also on the Screen time page any day.
@@ -54,6 +59,8 @@ New versions show up in the app (a notification plus a banner on the home screen
 | Usage access | Screen time per app, opens, unlocks, and saved daily history |
 | Accessibility | Knowing the instant an app opens, and pressing Home to close it |
 | Notifications | Limit reminders, task reminders, the night summary and the weekly review |
+| Device admin (optional) | Only so LimitLock can't be uninstalled on impulse. No other admin powers are used |
+| Display over other apps (optional) | Lets the block screen appear while Accessibility is off, for "Lock up if switched off" |
 | Exact alarms | Task reminders ring on the minute (without it they can come a few minutes late) |
 | Ignore battery optimisation, foreground service, run at boot | So Android doesn't pause the timer |
 | Internet, install packages | The update check and one-tap update |

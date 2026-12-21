@@ -14,8 +14,8 @@ android {
         applicationId = "com.limitlock"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6.0"
+        versionCode = 8
+        versionName = "1.7.0"
 
         // Public GitHub repo ("owner/name") whose Releases the app checks for updates. Set in gradle.properties.
         val updateRepo = providers.gradleProperty("limitlock.updateRepo").getOrElse("")

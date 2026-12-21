@@ -40,6 +40,32 @@ object Notes {
             })
     }
 
+    /** Accessibility is off while LimitLock has limits to keep: stays until it is back on. */
+    @SuppressLint("MissingPermission")
+    fun protectionOff(ctx: Context, locking: Boolean) {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return
+        val open = PendingIntent.getActivity(ctx, 4,
+            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val text = if (locking) "Every app with a limit stays closed until you switch LimitLock back on in Accessibility."
+                   else "Apps can't be closed on time until you switch LimitLock back on in Accessibility."
+        val n = NotificationCompat.Builder(ctx, ALERTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setColor(0xFFB3261E.toInt())
+            .setContentTitle("LimitLock is switched off")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(0, "Turn back on", open)
+            .build()
+        try { nm.notify(PROTECTION_ID, n) } catch (_: SecurityException) {}
+    }
+
+    fun clearProtectionOff(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(PROTECTION_ID)
+
     /** Opens LimitLock on a given page ("week" for the weekly review). */
     fun openPage(ctx: Context, page: String) = PendingIntent.getActivity(
         ctx, page.hashCode(),
@@ -131,5 +157,6 @@ object Notes {
 
     private const val UPDATE_ID = 2
     private const val WEEK_ID = 3
+    private const val PROTECTION_ID = 4
     private const val REMINDER_BASE = 1_000
 }

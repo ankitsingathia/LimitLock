@@ -335,6 +335,24 @@ class ScreensTest {
             shownAt = now - 20_000L, nowOverride = now, onPrimary = {})
     }
 
+    // ---------- 1.7.0 ----------
+
+    @Test @Config(qualifiers = "w400dp-h2400dp-xxhdpi")
+    fun settings_protection() = shot("42_settings_protection") {
+        SettingsScreen(
+            SettingsState(true, 23 * 60, 6 * 60, false, true, "1.7.0", sitesOn = true,
+                uninstallBlocked = true, hideRecents = true, lockWhenOff = true, canOverlay = false),
+            { _, _, _ -> }, {}, {}, {},
+        )
+    }
+
+    @Test fun block_protection() = shot("43_block_protection", dark = true) {
+        BlockScreen(BlockContent(ig, "LimitLock is\nswitched off",
+            "While Accessibility is off for LimitLock, every app with a limit stays closed. Switch it back on to use Instagram within its limit.",
+            "Close", "Turn back on", showBreak = false),
+            shownAt = now - 5_000L, nowOverride = now, onPrimary = {})
+    }
+
     @Composable private fun SheetFrame(content: @Composable () -> Unit) {
         val p = LocalPalette.current
         Box(Modifier.fillMaxSize().background(p.surface).padding(top = 24.dp)) { content() }

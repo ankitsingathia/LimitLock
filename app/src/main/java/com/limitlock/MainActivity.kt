@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes.intValue++
         WatchService.startIfNeeded(this)
+        com.limitlock.protect.Protection.applyRecents(this)
     }
 
     /** Leaving the app is when limits or focus may have just changed: bring the widget up to date. */
@@ -186,6 +187,11 @@ private fun App(resumes: Int, focusAsks: Int = 0, weekAsks: Int = 0) {
         strictWithFocus = Strict.withFocus(ctx),
         strictFocusLocked = Strict.withFocus(ctx) && Focus.active(ctx),
         weeklyOn = Config.weeklyOn(ctx),
+        hideRecents = com.limitlock.protect.Protection.hideRecentsPref(ctx),
+        hideRecentsForced = Strict.active(ctx),
+        lockWhenOff = com.limitlock.protect.Protection.lockWhenOff(ctx),
+        canOverlay = com.limitlock.protect.Protection.canOverlay(ctx),
+        uninstallBlocked = com.limitlock.protect.Protection.isAdmin(ctx),
     )
     var settings by remember { mutableStateOf(readSettings()) }
     var sheetPkg by remember { mutableStateOf<String?>(null) }
@@ -473,6 +479,18 @@ private fun App(resumes: Int, focusAsks: Int = 0, weekAsks: Int = 0) {
                         settings = readSettings()
                     },
                     onWeekly = { Config.setWeekly(ctx, it); settings = readSettings() },
+                    onHideRecents = { on ->
+                        com.limitlock.protect.Protection.setHideRecents(ctx, on)
+                        com.limitlock.protect.Protection.applyRecents(ctx)
+                        settings = readSettings()
+                    },
+                    onLockWhenOff = { on -> com.limitlock.protect.Protection.setLockWhenOff(ctx, on); settings = readSettings() },
+                    onOverlay = { runCatching { ctx.startActivity(com.limitlock.protect.Protection.overlayRequest(ctx)) } },
+                    onUninstallBlock = {
+                        val i = if (com.limitlock.protect.Protection.isAdmin(ctx)) Intent(Settings.ACTION_SECURITY_SETTINGS)
+                                else com.limitlock.protect.Protection.adminRequest(ctx)
+                        runCatching { ctx.startActivity(i) }
+                    },
                 )
             }
         }

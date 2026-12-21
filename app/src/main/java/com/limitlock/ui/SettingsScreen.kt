@@ -47,6 +47,12 @@ data class SettingsState(
     /** The "during focus" switch is what keeps strict mode on right now, so it can't be turned off. */
     val strictFocusLocked: Boolean = false,
     val weeklyOn: Boolean = true,
+    val hideRecents: Boolean = true,
+    /** Strict mode is running, so LimitLock stays hidden from recent apps whatever the switch says. */
+    val hideRecentsForced: Boolean = false,
+    val lockWhenOff: Boolean = false,
+    val canOverlay: Boolean = true,
+    val uninstallBlocked: Boolean = false,
 )
 
 /** One schedule as the Settings list shows it. [active] = running right now, so it can't be changed. */
@@ -71,6 +77,10 @@ fun SettingsScreen(
     onStrict: (choice: Int) -> Unit = {},
     onStrictFocus: (Boolean) -> Unit = {},
     onWeekly: (Boolean) -> Unit = {},
+    onHideRecents: (Boolean) -> Unit = {},
+    onLockWhenOff: (Boolean) -> Unit = {},
+    onOverlay: () -> Unit = {},
+    onUninstallBlock: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.bg).systemBarsPadding().verticalScroll(rememberScrollState())) {
@@ -128,6 +138,33 @@ fun SettingsScreen(
                 )
             }
             if (!s.guardOn) SmallNote("Needs Accessibility switched on for LimitLock.")
+
+            SectionHeader("Protection")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                LinkRow(
+                    if (s.uninstallBlocked) "Uninstalling is blocked" else "Block uninstalling",
+                    if (s.uninstallBlocked) "To uninstall, first remove LimitLock under Device admin apps in Settings. Strict mode closes that page."
+                    else "Android won't uninstall LimitLock until you remove it as a device admin in Settings first.",
+                    onUninstallBlock,
+                )
+                Hairline(16.dp)
+                ToggleRow(
+                    "Hide from recent apps",
+                    if (s.hideRecentsForced) "Always hidden while strict mode is on."
+                    else "Nothing to swipe away. If it does get swiped or killed, LimitLock starts again by itself.",
+                    s.hideRecents || s.hideRecentsForced, enabled = !s.hideRecentsForced, onChange = onHideRecents,
+                )
+                Hairline(16.dp)
+                ToggleRow(
+                    "Lock up if switched off",
+                    "If Accessibility for LimitLock is turned off, every app with a limit stays closed until it's back on.",
+                    s.lockWhenOff, enabled = true, onChange = onLockWhenOff,
+                )
+                if (s.lockWhenOff && !s.canOverlay) {
+                    Hairline(16.dp)
+                    LinkRow("Allow display over other apps", "Needed for the lock to work while Accessibility is off", onOverlay)
+                }
+            }
 
             SectionHeader("Strict mode")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {

@@ -6,9 +6,22 @@ import com.limitlock.core.fmtMin
 import com.limitlock.engine.BlockActivity
 import com.limitlock.focus.Focus
 import com.limitlock.limits.ExtraTime
+import com.limitlock.protect.Protection
 import com.limitlock.schedule.Schedules
 import com.limitlock.tasks.Tasks
 import com.limitlock.settings.Config
+
+/**
+ * Accessibility switched off, and the person chose to lock up when that happens: every app with a
+ * limit counts as closed until it is back on, so turning it off gains nothing.
+ */
+object ProtectionOffPolicy : Policy {
+    override fun check(m: Moment, act: Actions): String? {
+        if (m.rule == null || !Protection.guardOff || !Protection.lockWhenOff(m.ctx)) return null
+        act.block(m.pkg, BlockActivity.PROTECTION)
+        return "Accessibility is off: limited apps stay closed"
+    }
+}
 
 /** Focus mode: every app except calls, messages, clock and camera closes the moment it opens. */
 object FocusPolicy : Policy {
