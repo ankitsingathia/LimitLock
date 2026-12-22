@@ -19,6 +19,9 @@
     <!-- Task reminders ring on time. Without it they still come, a few minutes late at most. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
+    <!-- The live wallpaper is optional: phones without live wallpapers can still install LimitLock -->
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+
     <!-- Lets the app list every app that has a home-screen icon -->
     <queries>
         <intent>
@@ -102,6 +105,19 @@
         <receiver
             android:name=".tasks.ReminderReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".wallpaper.LimitWallpaper"
+            android:exported="true"
+            android:label="LimitLock"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
 
         <receiver
             android:name=".protect.KeepAlive"

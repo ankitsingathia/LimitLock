@@ -53,6 +53,10 @@ data class SettingsState(
     val lockWhenOff: Boolean = false,
     val canOverlay: Boolean = true,
     val uninstallBlocked: Boolean = false,
+    /** Wallpaper choices (id to name), the chosen one, and whether it is on the home screen now. */
+    val wallpapers: List<Pair<String, String>> = emptyList(),
+    val wallpaper: String = "",
+    val wallpaperSet: Boolean = false,
 )
 
 /** One schedule as the Settings list shows it. [active] = running right now, so it can't be changed. */
@@ -81,6 +85,8 @@ fun SettingsScreen(
     onLockWhenOff: (Boolean) -> Unit = {},
     onOverlay: () -> Unit = {},
     onUninstallBlock: () -> Unit = {},
+    onWallpaper: (String) -> Unit = {},
+    onSetWallpaper: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().background(p.bg).systemBarsPadding().verticalScroll(rememberScrollState())) {
@@ -205,6 +211,24 @@ fun SettingsScreen(
                 )
             }
             if (!s.guardOn) SmallNote("Needs Accessibility switched on for LimitLock.")
+
+            SectionHeader("Live wallpaper")
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {
+                LinkRow(
+                    if (s.wallpaperSet) "LimitLock wallpaper is on" else "Set as wallpaper",
+                    if (s.wallpaperSet) "Change or preview it" else "A calm moving wallpaper. It only draws while it's on screen.",
+                    onSetWallpaper,
+                )
+                if (s.wallpapers.size > 1) {
+                    Hairline(16.dp)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        s.wallpapers.forEach { (id, name) -> Pill(name, selected = id == s.wallpaper) { onWallpaper(id) } }
+                    }
+                }
+            }
 
             SectionHeader("Notifications")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.surface)) {

@@ -24,6 +24,7 @@ Daily time limits for the Android apps that eat your day (Instagram, BGMI, YouTu
 - **Open limits:** limit how many times a day an app opens, e.g. Instagram 10 times, for the quick checks that never add up to much time. The app's level decides what happens after the last open: a notification, a reminder on each extra open, or closed until midnight.
 - **Close websites too (optional):** instagram.com in Chrome counts as Instagram. When the app is closed, so is the site (LimitLock presses Back to leave the page), and time on it counts toward the app's limit. Works in Chrome, Samsung Internet, Edge, Brave and Firefox, for Instagram, YouTube, Facebook, X, Reddit, Snapchat, TikTok, Threads, Netflix, Hotstar and a few more.
 - **Strict mode (optional):** for 1 hour, 4 hours or the rest of the day, or during every focus session, Settings pages that show LimitLock (App info, Accessibility, Usage access) and the uninstall dialog close the moment they open. It can't be ended early, only made longer, and never runs past midnight.
+- **Live wallpaper** (Settings): a calm moving wallpaper that draws only while it's on screen. More looks come from pictures in `app/src/main/assets/wallpapers/`: each file there becomes a choice, named after the file.
 - **Protection** (Settings):
   - *Comes back by itself:* swiped away from recent apps or killed by a battery saver, LimitLock starts again within seconds, and checks every 15 minutes.
   - *Hide from recent apps* (on by default, always on during strict mode), so there's nothing to swipe.

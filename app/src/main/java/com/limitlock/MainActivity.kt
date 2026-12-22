@@ -192,6 +192,9 @@ private fun App(resumes: Int, focusAsks: Int = 0, weekAsks: Int = 0) {
         lockWhenOff = com.limitlock.protect.Protection.lockWhenOff(ctx),
         canOverlay = com.limitlock.protect.Protection.canOverlay(ctx),
         uninstallBlocked = com.limitlock.protect.Protection.isAdmin(ctx),
+        wallpapers = com.limitlock.wallpaper.Scenes.available(ctx),
+        wallpaper = com.limitlock.wallpaper.Scenes.chosen(ctx),
+        wallpaperSet = com.limitlock.wallpaper.LimitWallpaper.isSet(ctx),
     )
     var settings by remember { mutableStateOf(readSettings()) }
     var sheetPkg by remember { mutableStateOf<String?>(null) }
@@ -486,6 +489,11 @@ private fun App(resumes: Int, focusAsks: Int = 0, weekAsks: Int = 0) {
                     },
                     onLockWhenOff = { on -> com.limitlock.protect.Protection.setLockWhenOff(ctx, on); settings = readSettings() },
                     onOverlay = { runCatching { ctx.startActivity(com.limitlock.protect.Protection.overlayRequest(ctx)) } },
+                    onWallpaper = { id -> com.limitlock.wallpaper.Scenes.choose(ctx, id); settings = readSettings() },
+                    onSetWallpaper = {
+                        runCatching { ctx.startActivity(com.limitlock.wallpaper.LimitWallpaper.setIntent(ctx)) }
+                            .onFailure { say("This phone doesn't support live wallpapers.") }
+                    },
                     onUninstallBlock = {
                         val i = if (com.limitlock.protect.Protection.isAdmin(ctx)) Intent(Settings.ACTION_SECURITY_SETTINGS)
                                 else com.limitlock.protect.Protection.adminRequest(ctx)
